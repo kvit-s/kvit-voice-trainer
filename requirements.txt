@@ -1,0 +1,12 @@
+# Libraries the Windows trainer carries, pinned to the versions the training was measured with on
+# this PC (docs/template-selection.md) except Whistle's package, which is cactus-compute because the
+# older cactus-needle can no longer download its engine (docs/show-customer-setup.md).
+numpy==2.5.4
+onnxruntime==1.31.0
+piper-tts==1.8.0
+cactus-compute==4.3.1
+torch==2.14.1
+onnx==1.23.2
+onnxscript==0.7.2
+websockets==17.0.1
+soxr==1.1.0

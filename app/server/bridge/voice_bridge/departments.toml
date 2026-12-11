@@ -1,0 +1,171 @@
+# The department a shopping item belongs to, as keywords.
+#
+# Shipped with the product and never written by the bridge. A household adds to
+# it through `lists.departments` in `settings.toml`, and the sorter writes what
+# it learns from somebody dragging an item into a different block to its own
+# state file. Both of those beat this table; `departments.py` says in which
+# order and why.
+#
+# What a keyword matches is a whole word in the item, with a plural "s" or "es"
+# allowed on the end, so "banana" matches "bananas" and "two ripe bananas". The
+# longest matching keyword wins, which is what lets "oat milk" sit in a
+# different department from "milk" without either rule knowing about the other.
+#
+# This is a starting point rather than a catalogue. It holds what an ordinary
+# household buys repeatedly; a brand name it has never seen goes under the last
+# department in `order` and stays there until somebody drags it out, which is
+# the correction the sorter learns from. `docs/lists.md` records that limit and
+# what would close it.
+
+# The order the headings appear in a list nobody has rearranged. It is the
+# order a supermarket is usually walked: the perimeter first, the centre aisles
+# after it, and the things that are not food last. Rearranging the headings in
+# the list itself replaces this, per list, for good.
+#
+# The last name is where an item that matches nothing goes. It must be a
+# department in this list, and it is deliberately at the end: an item nobody has
+# classified is one somebody has to look at, and the end of the list is where it
+# will be seen.
+order = [
+    "Produce",
+    "Bakery",
+    "Deli",
+    "Meat",
+    "Seafood",
+    "Dairy",
+    "Pantry",
+    "Snacks",
+    "Drinks",
+    "Frozen",
+    "Household",
+    "Health",
+    "Baby",
+    "Pet",
+    "Other",
+]
+
+[keywords]
+
+Produce = [
+    "apple", "apricot", "artichoke", "arugula", "asparagus", "avocado",
+    "banana", "basil", "beet", "bell pepper", "berries", "blackberry",
+    "blueberry", "bok choy", "broccoli", "brussels sprout", "cabbage",
+    "cantaloupe", "carrot", "cauliflower", "celery", "cherry", "chard",
+    "cilantro", "clementine", "coriander", "corn on the cob", "courgette",
+    "cucumber", "date", "dill", "eggplant", "fennel", "fig", "garlic",
+    "ginger", "grape", "grapefruit", "green bean", "green onion", "greens",
+    "herbs", "honeydew", "jalapeno", "kale", "kiwi", "leek", "lemon",
+    "lettuce", "lime", "mandarin", "mango", "melon", "mint", "mushroom",
+    "nectarine", "okra", "onion", "orange", "oregano", "papaya", "parsley",
+    "parsnip", "peach", "pear", "pepper", "pineapple", "plantain", "plum",
+    "pomegranate", "potato", "pumpkin", "radish", "raspberry", "rhubarb",
+    "romaine", "rosemary", "salad", "scallion", "shallot", "spinach",
+    "sprouts", "squash", "strawberry", "sweet potato", "thyme", "tomato",
+    "turnip", "watermelon", "zucchini",
+]
+
+Bakery = [
+    "bagel", "baguette", "bread", "brioche", "brownie", "bun", "cake",
+    "ciabatta", "cinnamon roll", "croissant", "danish", "doughnut", "donut",
+    "focaccia", "muffin", "naan", "pastry", "pie", "pita", "roll",
+    "rye bread", "scone", "sourdough", "tortilla",
+]
+
+Deli = [
+    "bologna", "charcuterie", "chorizo", "coleslaw", "deli", "ham",
+    "hummus", "olives", "pastrami", "pate", "pepperoni", "prosciutto",
+    "rotisserie chicken", "salami", "sliced turkey", "smoked salmon",
+    "turkey breast",
+]
+
+Meat = [
+    "bacon", "beef", "brisket", "burger", "chicken", "chop", "drumstick",
+    "duck", "ground beef", "ground turkey", "lamb", "meatball", "mince",
+    "pork", "ribs", "sausage", "steak", "thighs", "veal", "wings",
+]
+
+Seafood = [
+    "anchovy", "clam", "cod", "crab", "fish", "halibut", "lobster",
+    "mussel", "oyster", "prawn", "salmon", "sardine", "scallop", "shrimp",
+    "snapper", "sole", "tilapia", "trout", "tuna",
+]
+
+Dairy = [
+    "almond milk", "butter", "buttermilk", "cheddar", "cheese", "cottage cheese",
+    "cream", "cream cheese", "creamer", "egg", "feta", "ghee", "goat cheese",
+    "greek yogurt", "half and half", "kefir", "margarine", "milk",
+    "mozzarella", "oat milk", "parmesan", "ricotta", "sour cream",
+    "soy milk", "swiss", "whipped cream", "yogurt", "yoghurt",
+]
+
+Pantry = [
+    "baking powder", "baking soda", "balsamic", "barley", "bean", "biscuit",
+    "bouillon", "breadcrumbs", "broth", "brown sugar", "cake mix", "canned",
+    "cereal", "chickpea", "chili powder", "cinnamon", "cocoa", "coconut milk",
+    # The ground and dried forms of things that are otherwise produce. They are
+    # here as whole phrases rather than as a rule, because the longest matching
+    # keyword wins and there is no other way to keep "garlic powder" out of the
+    # vegetables. Two of the six things on this household's warehouse list on
+    # 2026-08-22 were exactly this case.
+    "black pepper", "cayenne", "chili flakes", "garlic powder", "garlic salt",
+    "ginger powder", "ground ginger", "onion powder", "peppercorn",
+    "red pepper flakes", "turmeric", "white pepper",
+    "couscous", "cumin", "curry", "flour", "granola", "gravy", "honey",
+    "hot sauce", "jam", "jelly", "ketchup", "lentil", "macaroni and cheese",
+    "mac and cheese",
+    "maple syrup", "marinara", "mayonnaise", "mustard", "noodle", "nutmeg",
+    "oatmeal", "oats", "oil", "olive oil", "paprika", "pasta", "peanut butter",
+    "pesto", "pickle", "quinoa", "relish", "rice", "salsa", "salt",
+    "sauce", "soup", "soy sauce", "spaghetti", "spice", "stock", "stuffing",
+    "sugar", "syrup", "taco shell", "tahini", "tinned", "tomato paste",
+    "tomato sauce", "tuna can", "vanilla", "vinegar", "yeast",
+]
+
+Snacks = [
+    "almond", "candy", "cashew", "chip", "chocolate", "cookie", "cracker",
+    "granola bar", "gum", "jerky", "nuts", "oreo", "peanut", "popcorn",
+    "pistachio", "pretzel", "protein bar", "raisin", "seeds", "snack",
+    "trail mix", "walnut",
+]
+
+Drinks = [
+    "ale", "beer", "cider", "coffee", "cola", "espresso", "gin", "juice",
+    "kombucha", "lager", "lemonade", "liqueur", "rum", "seltzer", "soda",
+    "sparkling water", "sports drink", "tea", "tequila", "tonic", "vodka",
+    "water", "whiskey", "wine",
+]
+
+Frozen = [
+    "frozen", "ice cream", "ice lolly", "popsicle", "sorbet", "waffle",
+]
+
+Household = [
+    "aluminium foil", "aluminum foil", "batteries", "battery", "bin bag",
+    "bleach", "bulb", "candle", "cling film", "detergent", "dish soap",
+    "dishwasher tablet", "fabric softener", "foil", "kitchen roll",
+    "laundry", "light bulb", "matches", "napkin", "paper towel",
+    "parchment paper", "plastic wrap", "sandwich bag", "soap", "sponge",
+    "tissue", "toilet paper", "trash bag", "washing up liquid", "wipes",
+]
+
+Health = [
+    "aspirin", "bandage", "body wash", "conditioner", "cotton bud",
+    "cough syrup", "deodorant", "floss", "ibuprofen", "lotion", "moisturiser",
+    "mouthwash", "painkiller", "plaster", "razor", "shampoo", "shaving cream",
+    "shower gel", "sunscreen", "supplement", "tampon", "toothbrush",
+    "toothpaste", "vitamin",
+]
+
+Baby = [
+    "baby food", "baby wipes", "bottle teat", "diaper", "dummy", "formula",
+    "nappy", "pacifier",
+]
+
+Pet = [
+    "bird seed", "cat food", "cat litter", "dog food", "dog treat",
+    "kibble", "litter", "pet food",
+]
+
+# Deliberately empty. It is where an item that matches nothing goes, and giving
+# it keywords of its own would mean an item could be classified as unclassified.
+Other = []
