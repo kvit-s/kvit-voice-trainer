@@ -1,0 +1,76 @@
+name: Build the Windows installer
+
+on:
+  # build.yml passes the version it is about to publish, or nothing for a preview.
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        default: ''
+  # Build the installer for a version that is already published.
+  workflow_dispatch:
+    inputs:
+      released_tag:
+        description: Published version whose ZIP to use (e.g. v1.0.0).
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    name: Build and try the Windows installer
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: build
+      - if: inputs.released_tag == ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kvit-voice-trainer-windows-x86_64
+          path: dist
+      - name: Get the published ZIP
+        if: inputs.released_tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.released_tag }}
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D dist -p kvit-voice-trainer.zip -p SHA256SUMS.txt
+          grep ' kvit-voice-trainer.zip$' dist/SHA256SUMS.txt > dist/kvit-voice-trainer.zip.sha256
+      - name: Get Inno Setup 6.7.3
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.3.exe'
+          Invoke-WebRequest -OutFile $exe `
+            -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe'
+          if ((Get-FileHash $exe).Hash -ne '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732') {
+            throw 'Wrong checksum for Inno Setup'
+          }
+          $p = Start-Process $exe -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES',
+            '/NORESTART', '/CURRENTUSER', "/DIR=`"$env:RUNNER_TEMP\InnoSetup6`""
+          if ($p.ExitCode -ne 0) { throw "Inno Setup exited with $($p.ExitCode)" }
+      - name: Build the installer from the tested ZIP
+        shell: pwsh
+        env:
+          TAG: ${{ inputs.released_tag || inputs.tag }}
+        run: |
+          $version = if ($env:TAG -match '^v\d') { $env:TAG.Substring(1) } else { '0.0.0-preview' }
+          python build/windows/installer.py build dist --version $version `
+            --iscc "$env:RUNNER_TEMP\InnoSetup6\ISCC.exe"
+      - name: Install, train, update and uninstall
+        run: python build/windows/installer.py test dist
+      - name: Save the installer and its checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kvit-voice-trainer-windows-installer
+          path: |
+            dist/Kvit-Voice-Trainer-setup.exe
+            dist/Kvit-Voice-Trainer-setup.exe.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

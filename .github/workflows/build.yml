@@ -75,6 +75,13 @@ jobs:
       - name: Check the checksum, load setup and train on the sample kitchen
         run: ${{ matrix.python }} build/smoke.py dist
 
+  installer:
+    name: Windows installer
+    needs: test
+    uses: ./.github/workflows/installer.yml
+    with:
+      tag: ${{ inputs.release_tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+
   sign:
     name: Sign and notarize the Mac disk image
     needs: test
@@ -132,8 +139,8 @@ jobs:
           retention-days: 7
 
   publish:
-    name: Publish the three downloads on GitHub
-    needs: sign
+    name: Publish the downloads on GitHub
+    needs: [sign, installer]
     if: needs.sign.outputs.tag != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -143,9 +150,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: kvit-voice-trainer-{windows-x86_64,linux-x86_64,macos-arm64-notarized}
+          pattern: kvit-voice-trainer-{windows-x86_64,windows-installer,linux-x86_64,macos-arm64-notarized}
           path: downloads
-      - name: Verify the three packages and publish the release
+      - name: Verify the packages and publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -159,15 +166,16 @@ jobs:
             (cd "$dir" && sha256sum "$file" | diff - "$file.sha256")
             mv "$dir/$file" release/
           }
+          collect windows-installer Kvit-Voice-Trainer-setup.exe
           collect windows-x86_64 kvit-voice-trainer.zip
           collect linux-x86_64 kvit-voice-trainer-linux-x86_64.tar.gz
           collect macos-arm64-notarized Kvit-Voice-Trainer-macos-arm64.dmg
-          (cd release && sha256sum -- *.zip *.tar.gz *.dmg > SHA256SUMS.txt)
+          (cd release && sha256sum -- *.exe *.zip *.tar.gz *.dmg > SHA256SUMS.txt)
 
           cat > notes.md <<EOF
           Download Kvit Voice Trainer for your computer. Python and the six voices are included.
 
-          - **Windows on Intel or AMD** — Extract \`kvit-voice-trainer.zip\` and open \`kvit-voice-trainer.cmd\`.
+          - **Windows on Intel or AMD** — Run \`Kvit-Voice-Trainer-setup.exe\`. Windows warns that the publisher is unknown. Choose **More info → Run anyway**. To use it without installing, extract \`kvit-voice-trainer.zip\` and open \`kvit-voice-trainer.cmd\`.
           - **Apple silicon, macOS 14 or later** — Open \`Kvit-Voice-Trainer-macos-arm64.dmg\` and drag the signed, notarized app to Applications.
           - **Linux on Intel or AMD** — Extract \`kvit-voice-trainer-linux-x86_64.tar.gz\` and run \`./kvit-voice-trainer\` inside the folder.
 

@@ -1,7 +1,7 @@
 # Kvit Voice Trainer releases
 
-GitHub Actions builds the Windows ZIP, Linux archive and signed Mac disk
-image. The release process runs entirely on GitHub's machines.
+GitHub Actions builds the Windows installer and ZIP, Linux archive and signed
+Mac disk image. The release process runs entirely on GitHub's machines.
 
 ## Publication
 
@@ -25,16 +25,24 @@ the build and training tests without signing or publishing.
    the corresponding archive. They load the setup code, check the pairing
    command and train on the example kitchen. These checks use invented
    names and don't require a Show or a Home Assistant connection.
-2. After all six jobs pass, a hosted Apple silicon Mac downloads the tested
+2. After all six jobs pass, a Windows runner builds the installer from the
+   tested ZIP with Inno Setup (`build/windows/`). It installs the trainer,
+   compares every file with the ZIP, trains on the example kitchen, updates
+   over the installation and uninstalls it. The installer isn't code-signed,
+   so Windows shows a warning when someone opens it. To make the installer
+   for a version that is already published, run **Build the Windows installer**
+   in Actions with its tag. It uses that release's ZIP and saves the installer
+   as a workflow download.
+3. A hosted Apple silicon Mac downloads the tested
    Mac archive and verifies its checksum. It builds the Finder launcher
    and signs the native files, application and disk image with a Developer
    ID Application certificate. It submits the image to Apple, waits for
    acceptance and attaches the ticket. After removing the signing keys, it
    checks the ticket, Gatekeeper and the app signature, then trains from the
    mounted image.
-3. For a versioned run, GitHub verifies the three download checksums and
+4. For a versioned run, GitHub verifies the download checksums and
    the tag's commit. Only the publication job has permission to write to
-   the repository. It publishes the Windows ZIP, Linux archive, notarized
+   the repository. It publishes the Windows installer and ZIP, Linux archive, notarized
    Mac disk image and `SHA256SUMS.txt`. If any required check fails, the
    workflow stops before publication.
 

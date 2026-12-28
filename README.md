@@ -16,8 +16,12 @@ Choose the package for your computer on the
 Use the named package below. GitHub's source archives omit Python, the
 speech software and voices.
 
-- **Windows on Intel or AMD** — Extract `kvit-voice-trainer.zip` to a folder
-  you can write to. Open the folder and double-click `kvit-voice-trainer.cmd`.
+- **Windows on Intel or AMD** — Run `Kvit-Voice-Trainer-setup.exe` and open
+  Kvit Voice Trainer from the Start menu. Windows warns that the publisher is
+  unknown. Choose **More info → Run anyway**. The installer doesn't need an
+  administrator. To use the trainer without installing it, extract
+  `kvit-voice-trainer.zip` to a folder you can write to and double-click
+  `kvit-voice-trainer.cmd`.
 - **Apple silicon, macOS 14 or later** — Open
   `Kvit-Voice-Trainer-macos-arm64.dmg`, drag Kvit Voice Trainer to
   Applications and open it there.
@@ -57,7 +61,11 @@ and 10796. If you change device or list names, tap **Train again**.
 Keep the `state` folder private and keep it when updating the trainer. It
 holds the computer's pairing identity and a folder for each Show with its
 names, practice speech and model. On Windows and Linux it sits beside the
-launcher. On a Mac it is under `~/Library/Application Support/Kvit Voice Trainer/`.
+launcher. The Windows installer puts both in
+`%LOCALAPPDATA%\Programs\Kvit Voice Trainer` unless you choose another folder.
+Updating keeps `state`, and uninstalling asks before deleting it. To move from
+the ZIP to the installer, copy your `state` folder there. On a Mac it is under
+`~/Library/Application Support/Kvit Voice Trainer/`.
 
 ## Saved names and terminal commands
 
