@@ -21,9 +21,9 @@ clip if one is given with `--fallback`, which is what a deployed selector would
 do: transcribe only when the choice says it has to.
 
     tools/template_select.py train --train synth.npz:synth/templates.jsonl \\
-        --train turns-20260920.npz:data/turns-20260920/templates.jsonl \\
-        --test turns-20261003.npz:data/turns-20261003/templates.jsonl \\
-        --fallback data/turns-20261003/results/whistle-templates.json --out choices/
+        --train training-clips.npz:data/training-clips/templates.jsonl \\
+        --test test-clips.npz:data/test-clips/templates.jsonl \\
+        --fallback data/test-clips/results/whistle-templates.json --out choices/
 """
 
 from __future__ import annotations
@@ -37,11 +37,25 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from template_eval import read_transcript  # noqa: E402
-from template_labels import (DEFAULT_DURATIONS, DERIVED, DESTINATIONS,  # noqa: E402
-                             DEVICES, LISTS, OTHER, TEMPLATES, TIMER_NAMES, WHEN,
-                             WHICH, duration_of, frequent, item_key, item_rows,
-                             item_vocabulary, use_names)
+from template_eval import read_transcript
+from template_labels import (
+    DEFAULT_DURATIONS,
+    DERIVED,
+    DESTINATIONS,
+    DEVICES,
+    LISTS,
+    OTHER,
+    TEMPLATES,
+    TIMER_NAMES,
+    WHEN,
+    WHICH,
+    duration_of,
+    frequent,
+    item_key,
+    item_rows,
+    item_vocabulary,
+    use_names,
+)
 
 PLAYBACK = TEMPLATES["playback"]["action"]
 ANSWERS = TEMPLATES["answer"]["answer"]
@@ -342,7 +356,7 @@ def main() -> int:
                         help="train this many with consecutive seeds and average them")
     parser.add_argument("--names", type=Path,
                         help="a household's names file (tools/show_settings.py --names): "
-                             "its device and list names replace this house's, and its "
+                             "its device and list names replace the defaults, and its "
                              "to-do items are the item vocabulary")
     parser.add_argument("--item-vocabulary", action="store_true",
                         help="choose a list item among the whole household vocabulary "

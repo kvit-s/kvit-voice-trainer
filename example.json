@@ -1,0 +1,12 @@
+{
+  "areas": [{"area_id": "kitchen", "name": "Kitchen"}],
+  "devices": [],
+  "exposed": ["light.pantry", "fan.ceiling", "todo.groceries"],
+  "entries": {
+    "light.pantry": {"name": "Pantry light", "area_id": "kitchen"},
+    "fan.ceiling": {"name": "Ceiling fan", "area_id": "kitchen"},
+    "todo.groceries": {"name": "Groceries"}
+  },
+  "states": {},
+  "items": {"todo.groceries": ["Oats", "Apples"]}
+}

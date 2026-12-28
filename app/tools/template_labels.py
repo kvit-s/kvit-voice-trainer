@@ -1,24 +1,9 @@
 #!/usr/bin/env python3
-"""Which command template a sentence is, and what each of its slots holds.
+"""Label a spoken command and list the choices for each part of the command.
 
-`docs/template-selection.md` asks whether a small recogniser can be made to
-choose the command instead of transcribing it. Choosing needs a list to choose
-from, and the house has never written one down: the bridge's own commands are
-regular expressions and sentence tables spread across `voice_bridge/`, and the
-rest is Home Assistant's grammar. This is that list, at the two levels people
-actually speak in -- about a dozen templates, each with a few slots whose
-values come from short lists -- plus the parser that labels a transcript with
-them.
-
-The labels are what every approach in that plan is scored against, so the
-parser is deliberately literal: it reads the transcript the house acted on, or
-the reference a person confirmed, and says which template and which slot
-values those words name. It does not guess at mishearings. A sentence that
-names no template is `none`, which is also the right answer for speech that
-was not addressed to the house.
-
-    tools/template_labels.py data/turns-20260920      # label a corpus
-    tools/template_labels.py --say "switch off the counter light"
+Use `--say "switch off the desk lamp"` to label a single sentence.
+The trainer replaces the default device and list names with the names
+from Home Assistant before it generates practice commands.
 """
 
 from __future__ import annotations
@@ -40,27 +25,19 @@ _UNITS = ["zero", "one", "two", "three", "four", "five", "six", "seven",
           "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
 _TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60}
 
-# The values each closed slot can take. These are the lists a selector chooses
-# from, so they are kept to what this house says or plausibly would: the
-# durations are the numbers people use for kitchen timers, and the devices are
-# the ones the archive names plus the lights and fans Home Assistant exposes
-# that a person in this house would call by name.
+# Spoken timer values used for training.
 NUMBERS = [str(n) for n in range(1, 21)] + ["25", "30", "40", "45", "50", "60",
                                             "7.5", "23", "17"]
 NUMBERS = sorted(set(NUMBERS), key=float)
 UNITS = ["seconds", "minutes", "hours"]
 TIMER_NAMES = ["", "tea", "egg", "pasta", "oven", "laundry", "nap"]
-# This house's devices and lists come from tools/household.json, which never
-# leaves this repository: the Windows trainer is published without it, and
-# trains on the household's own names (--names) in any case. Without the file
-# the defaults are generic examples.
+# Private benchmarks can supply local names. The published trainer uses
+# generic examples until it receives names from the Show or a saved snapshot.
 _HOUSEHOLD_FILE = Path(__file__).with_name("household.json")
 HOUSEHOLD = json.loads(_HOUSEHOLD_FILE.read_text()) if _HOUSEHOLD_FILE.exists() else {}
-DEVICES = HOUSEHOLD.get("devices", ["kitchen light", "living room light", "bedroom light",
-                                    "office light", "porch light", "light", "fan",
-                                    "bedroom fan"])
+DEVICES = HOUSEHOLD.get("devices", ["desk lamp", "reading lamp", "hall light", "light", "fan"])
 STATES = ["on", "off", "up", "down"]
-LISTS = HOUSEHOLD.get("lists", ["shopping", "grocery", "home"])
+LISTS = HOUSEHOLD.get("lists", ["shopping", "errands", "supplies"])
 WHICH = ["time", "day", "date"]
 WHEN = ["now", "today", "tonight", "tomorrow", "this morning",
         "this afternoon", "this evening", "tomorrow morning",
@@ -71,13 +48,7 @@ PLAYBACK = ["play", "pause", "stop", "next", "previous", "louder", "quieter",
             "mute"]
 ANSWERS = ["yes", "no"]
 
-# Slots the selector is not asked to decide, because the house can.
-# "Switch on" and "switch off" are said in this house to change what the
-# person can see, never to confirm it: somebody looks at a light that is on and
-# asks for it off. So the state is the opposite of the device's current state,
-# and the words "on" and "off" carry nothing the house does not already know.
-# Recognising them anyway is how a light gets switched the wrong way. They stay
-# in the labels, as what was said, and are left out of scoring and training.
+# Home Assistant can determine the next state from the current device state.
 DERIVED = {"switch": {"state"}}
 
 # Template name -> {slot: list of values}. An open slot has `None`: the
@@ -103,14 +74,7 @@ TEMPLATES: dict[str, dict[str, list[str] | None]] = {
 
 
 def frequent(rows: list[dict], template: str, key, at_least: int = 2) -> list[str]:
-    """The values of a slot this household said at least `at_least` times.
-
-    A selector chooses among these plus `OTHER`, and hands `OTHER` to a
-    transcriber: most timers in this house are one of a few durations and most
-    shopping additions one of a few dozen items, so the common ones can be
-    chosen and the rest written out. `key` is a slot name, or a function of the
-    slots for a value made of two slots, such as a duration.
-    """
+    """Count recurring values for a slot or a function of several slots."""
     counts: dict[str, int] = {}
     for row in rows:
         if row["template"] != template:
@@ -146,11 +110,7 @@ def item_key(item: str) -> str:
 
 
 def item_vocabulary(rows: list[dict], catalogue: bool = True) -> list[str]:
-    """Every item the house might add, as `item_key`s: every item in `rows`,
-    and with `catalogue` the department catalogue the list sorter already uses
-    as well. Most of the catalogue is never said in a given house -- 32 of its
-    401 entries in this one's three corpora -- but 9 of the 42 items added in
-    the test period were catalogue items the house had not said before."""
+    """Combine the items in the supplied examples with the optional catalogue."""
     items = {item_key(row["slots"]["item"]) for row in rows
              if row["template"] == "list_add" and row["slots"].get("item")}
     if catalogue:
@@ -167,25 +127,13 @@ def duration_of(slots: dict[str, str]) -> str:
     return f"{number} {unit}" if number and unit else ""
 
 
-# The durations a household with no recorded commands is assumed to use most,
-# which the selector chooses among; anything else it hands to Whistle to write
-# out. Kept to the common ones: with 50 and 60 minutes among them a selector
-# took "six minutes" for sixty and "fifteen" for fifty. This house's own most
-# common durations (`frequent` over its commands) are all here.
+# Other durations pass to the transcriber.
 DEFAULT_DURATIONS = ([f"{n} minutes" for n in list(range(1, 11)) + [12, 15, 20, 25, 30, 45]]
                      + ["30 seconds", "1 hours"])
 
 
 def use_names(path: Path) -> dict[str, list[str]]:
-    """Take the device and list names from a household's names file.
-
-    The file is what `tools/show_settings.py --names` writes from Home
-    Assistant: `devices`, `lists`, `items` and `rooms`. The device and list
-    names replace this house's in place, so every module that imported
-    `DEVICES` or `LISTS` sees the household's names from here on; the items are
-    returned for the caller to put in its vocabulary (`item_rows`). Timer names
-    stay the general ones, since Home Assistant holds nothing about them.
-    """
+    """Update the shared device and list names in place and return the snapshot names."""
     global _DEVICE
     names = json.loads(Path(path).read_text())
     DEVICES[:] = list(dict.fromkeys(names.get("devices") or []))
@@ -256,6 +204,13 @@ def prepared(text: str) -> str:
         strip_wake_words(text or "", WAKE_WORDS)).strip())
 
 
+def list_pattern(*aliases: str) -> str:
+    """Match complete list names, including names containing punctuation."""
+    names = sorted(set(LISTS).union(aliases), key=lambda name: (-len(name), name))
+    choices = "|".join(re.escape(name) for name in names if name) or r"(?!)"
+    return rf"(?P<list>{choices})"
+
+
 def label(text: str) -> tuple[str, dict[str, str]]:
     """The template and slot values a sentence names, or ('none', {})."""
     said = prepared(text)
@@ -293,9 +248,10 @@ def label(text: str) -> tuple[str, dict[str, str]]:
         device = "light" if device == "lights" else device
         return "switch", {"state": state, "device": device}
     match = re.fullmatch(r"switch (?:on|off) (?:the )?(?P<device>[a-z' ]+?)s?", said)
-    if match and match.group("device") == "nuke light":
-        state = said.split()[1]
-        return "switch", {"state": state, "device": "nook light"}
+    if match:
+        corrected = HOUSEHOLD.get("device_corrections", {}).get(match.group("device"))
+        if corrected in DEVICES:
+            return "switch", {"state": said.split()[1], "device": corrected}
 
     # Timers. "start timer to ten seconds" was acted on as a timer start.
     match = re.fullmatch(
@@ -324,7 +280,7 @@ def label(text: str) -> tuple[str, dict[str, str]]:
     # Lists. The item is open; the list is one of a handful.
     match = re.fullmatch(
         r"(?:add|put|what) (?P<item>.+?) (?:to|on|in) (?:the |my )?"
-        r"(?P<list>shopping|costco|grocery|home|maintenance)(?: list)?(?: list)?"
+        rf"{list_pattern()}(?: list)?(?: list)?"
         r"|(?:add|put) (?P<item2>.+?) (?:to|on) (?:the |my )?(?P<list2>shopping) this", said)
     if match:
         return "list_add", {"list": match.group("list") or match.group("list2"),

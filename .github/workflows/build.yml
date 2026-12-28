@@ -1,0 +1,189 @@
+name: Build and release Kvit Voice Trainer
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Publish this version (e.g. v1.0.0). Leave blank for a signed preview. Run on main.
+        type: string
+        required: false
+  push:
+    branches: [main]
+    tags: ['v*', '20*-*-*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux-x86_64, windows-x86_64, macos-arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y p7zip-full pigz
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install uv==0.9.16
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+      - name: Package the trainer
+        run: sh build.sh "${{ matrix.target }}"
+      - name: Save the package and its checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kvit-voice-trainer-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  test:
+    name: Train on ${{ matrix.target }}
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            runner: ubuntu-24.04
+            python: python3
+          - target: windows-x86_64
+            runner: windows-2025
+            python: python
+          - target: macos-arm64
+            runner: macos-15
+            python: python3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kvit-voice-trainer-${{ matrix.target }}
+          path: dist
+      - name: Check the checksum, load setup and train on the sample kitchen
+        run: ${{ matrix.python }} build/smoke.py dist
+
+  sign:
+    name: Sign and notarize the Mac disk image
+    needs: test
+    if: >-
+      github.repository == 'kvit-s/kvit-voice-trainer' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')))
+    runs-on: macos-15
+    environment: release
+    timeout-minutes: 60
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - name: Check the version before signing
+        id: version
+        env:
+          REQUESTED_TAG: ${{ inputs.release_tag }}
+        run: |
+          tag=$REQUESTED_TAG
+          if [[ $GITHUB_EVENT_NAME == push ]]; then tag=$GITHUB_REF_NAME; fi
+          if [[ -n $tag && ! $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9]+([.-][a-zA-Z0-9]+)*)?$ ]]; then
+            echo "::error::Use a version like v1.0.0 or v1.0.0-rc1."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: build/mac
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kvit-voice-trainer-macos-arm64
+          path: dist
+      - name: Sign the tested archive, notarize and attach Apple's ticket
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          APPLE_DEV_ID_CERT_P12: ${{ secrets.APPLE_DEV_ID_CERT_P12 }}
+          APPLE_DEV_ID_CERT_PASSWORD: ${{ secrets.APPLE_DEV_ID_CERT_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: bash build/mac/ci-sign.sh
+      - name: Check Gatekeeper and train from the read-only disk image
+        run: bash build/mac/test-dmg.sh
+      - name: Save the notarized disk image and checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kvit-voice-trainer-macos-arm64-notarized
+          path: |
+            dist/Kvit-Voice-Trainer-macos-arm64.dmg
+            dist/Kvit-Voice-Trainer-macos-arm64.dmg.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    name: Publish the three downloads on GitHub
+    needs: sign
+    if: needs.sign.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    concurrency: trainer-release-${{ needs.sign.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: kvit-voice-trainer-{windows-x86_64,linux-x86_64,macos-arm64-notarized}
+          path: downloads
+      - name: Verify the three packages and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.sign.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir release
+          collect() {
+            local dir="downloads/kvit-voice-trainer-$1" file=$2
+            test -s "$dir/$file"
+            (cd "$dir" && sha256sum "$file" | diff - "$file.sha256")
+            mv "$dir/$file" release/
+          }
+          collect windows-x86_64 kvit-voice-trainer.zip
+          collect linux-x86_64 kvit-voice-trainer-linux-x86_64.tar.gz
+          collect macos-arm64-notarized Kvit-Voice-Trainer-macos-arm64.dmg
+          (cd release && sha256sum -- *.zip *.tar.gz *.dmg > SHA256SUMS.txt)
+
+          cat > notes.md <<EOF
+          Download Kvit Voice Trainer for your computer. Python and the six voices are included.
+
+          - **Windows on Intel or AMD** — Extract \`kvit-voice-trainer.zip\` and open \`kvit-voice-trainer.cmd\`.
+          - **Apple silicon, macOS 14 or later** — Open \`Kvit-Voice-Trainer-macos-arm64.dmg\` and drag the signed, notarized app to Applications.
+          - **Linux on Intel or AMD** — Extract \`kvit-voice-trainer-linux-x86_64.tar.gz\` and run \`./kvit-voice-trainer\` inside the folder.
+
+          [Pairing and training instructions]($GITHUB_SERVER_URL/$GH_REPO/blob/$GITHUB_SHA/README.md)
+          EOF
+
+          # A manual release creates the tag at the tested commit. Never move a tag.
+          tag_commit="repos/$GH_REPO/commits/refs/tags/$TAG"
+          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]] && ! gh api "$tag_commit" --silent 2>/dev/null; then
+            gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent
+          fi
+          if [[ $(gh api "$tag_commit" --jq .sha) != "$GITHUB_SHA" ]]; then
+            echo "::error::The tag does not match the tested commit."
+            exit 1
+          fi
+          flags=(--latest)
+          if [[ $TAG == *-* ]]; then flags=(--prerelease --latest=false); fi
+          gh release create "$TAG" release/* --verify-tag "${flags[@]}" \
+            --title "Kvit Voice Trainer $TAG" --notes-file notes.md

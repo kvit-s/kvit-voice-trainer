@@ -1,53 +1,12 @@
 #!/usr/bin/env python3
 """Adapt an Echo Show working alone to a Home Assistant, in one command.
 
-Step 3 of `docs/echo-show-standalone-plan.md`. A Show working alone needs two
-things that belong to its household: the settings that say which device and
-list names it may act on and what each one is (`alone_devices` and the rest of
-`satellite.conf`), and a recogniser trained on those names (the selector
-network, its value lists and the keywords Whistle is steered towards). This
-makes both from the household's Home Assistant and, given a Show, puts them on
-it:
+The trainer reads names from a Show snapshot, a saved snapshot or a direct
+Home Assistant connection. It generates practice speech, trains the model
+and exports the recognition files and settings. Use `--fresh` to restart
+training after changing the names or room.
 
-1. reads Home Assistant (`tools/show_settings.py`): the settings block for the
-   Show's room and every name in the house;
-2. shows the names, and waits for a yes, since a name a person never says is
-   one more thing for the recogniser to mistake a command for;
-3. synthesises the four training sets of `docs/template-selection.md`, "How it
-   was run", with the household's names instead of this house's
-   (`tools/template_synth.py --names`);
-4. embeds them with Whistle's encoder (`tools/whistle_embed.py`);
-5. trains the selector on them (`tools/template_select.py train --names`), and
-   scores it on any `--test` sets given;
-6. exports it for the Show (`tools/export_selector.py`) and writes the keyword
-   list with the household's names in it;
-7. with `--show`, copies the network, its value lists and the keywords into the
-   Show's recogniser directory and the settings block into its
-   `satellite.conf`, keeping a copy of what was there in `/data/local/tmp/`,
-   and restarts the application.
-
-Each step runs in the environment it needs, which are three on this PC: Piper
-and Whistle's package (`--speech-python`), PyTorch with ONNX (`--torch-python`),
-and the bridge's, for the `websockets` library (`--bridge-python`);
-`docs/template-selection.md` says how they were made. `--python` runs every step
-with one interpreter instead, which is how the Windows trainer built by
-`tools/windows-trainer/build.sh` runs it. A step whose output is already in the
-working directory is not run again, so a run that stopped part-way goes on from
-where it stopped; `--fresh` starts again. Every step's time is printed and kept
-in `timings.json`. `NEEDLE_TELEMETRY=0`, `CACTUS_TELEMETRY=0` and
-`DO_NOT_TRACK=1` are set for every step, because Whistle's Python packages
-otherwise send usage counts to their maker.
-
-`--from-snapshot` reads Home Assistant from a file `tools/show_settings.py
---snapshot` wrote instead of over the network, so no token is needed; that is
-how the trainer would get a household's names from its Show.
-
-    tools/adapt_show.py --token-file ha-token \\
-        --room office --room-only --work work/adapt-office --show 192.168.1.50
-
-With no `--url`, Home Assistant is the address in `tools/household.json`, the
-file that holds this house's own names and stays in this repository, or
-`http://homeassistant.local:8123`, Home Assistant's usual address, without it.
+    tools/adapt_show.py --from-snapshot example.json --room kitchen --room-only
 """
 
 from __future__ import annotations
@@ -85,11 +44,12 @@ def run(step: str, command: list, timings: dict, env: dict | None = None,
     environment = dict(os.environ, NEEDLE_TELEMETRY="0", CACTUS_TELEMETRY="0",
                        DO_NOT_TRACK="1", **(env or {}))
     if capture is None:
-        result = subprocess.run([str(part) for part in command], cwd=REPO, env=environment)
+        result = subprocess.run([str(part) for part in command], cwd=REPO, env=environment,
+                                check=False)
     else:
         with capture.open("w") as out:
             result = subprocess.run([str(part) for part in command], cwd=REPO,
-                                    env=environment, stdout=out)
+                                    env=environment, stdout=out, check=False)
     if result.returncode != 0:
         raise SystemExit(f"{step} failed (exit {result.returncode})")
     timings[step] = round(time.monotonic() - started, 1)
@@ -97,7 +57,7 @@ def run(step: str, command: list, timings: dict, env: dict | None = None,
 
 
 def household_home_assistant() -> str:
-    """This house's Home Assistant from tools/household.json, or the usual address."""
+    """Use the local override if provided, otherwise the common Home Assistant address."""
     path = REPO / "tools" / "household.json"
     if path.exists():
         return json.loads(path.read_text()).get("home_assistant", "http://homeassistant.local:8123")
@@ -146,17 +106,11 @@ def workers(value: str) -> int:
 
 
 def keywords(names: dict) -> list[str]:
-    """Whistle's keyword list with the household's names in place of this house's.
-
-    The general phrases are `TEMPLATE_KEYWORDS` in `server/stt/bench_stt.py`,
-    read without importing that module; the device names and list phrases in it
-    are this house's and are replaced by the names file's.
-    """
+    """Combine the general phrases with the supplied device and list names."""
     extracted = REPO / "tools" / "template_keywords.json"
     phrases: list[str] = []
     if extracted.exists():
-        # The Windows trainer carries the list on its own rather than the
-        # benchmark it lives in (tools/windows-trainer/build.sh writes it).
+        # Packaged trainers include the public list of general phrases.
         phrases = list(json.loads(extracted.read_text()))
     else:
         tree = ast.parse((REPO / "server" / "stt" / "bench_stt.py").read_text())
@@ -168,7 +122,7 @@ def keywords(names: dict) -> list[str]:
     from template_labels import DEVICES, LISTS
     house = set(DEVICES)
     general = [phrase for phrase in phrases if phrase not in house
-               and not any(re.search(rf"\b{re.escape(name)} list\b", phrase, re.I)
+               and not any(re.search(rf"\b{re.escape(name)} list\b", phrase, re.IGNORECASE)
                            for name in LISTS)]
     lists = [f"{name} list" for name in names.get("lists", [])]
     return list(dict.fromkeys(general + names.get("devices", []) + lists))
@@ -211,7 +165,8 @@ def replace_settings(conf: str, block: str) -> str:
 
 
 def adb(show: str, *command: str, check: bool = True) -> str:
-    result = subprocess.run(["adb", "-s", show, *command], capture_output=True, text=True)
+    result = subprocess.run(["adb", "-s", show, *command], capture_output=True, text=True,
+                            check=False)
     if check and result.returncode != 0:
         raise SystemExit(f"adb {' '.join(command)} failed: {result.stderr.strip()}")
     return result.stdout
@@ -223,15 +178,22 @@ def send(show: str, model: Path, block: str, restart: bool, timings: dict) -> No
     started = time.monotonic()
     if ":" not in show:
         show += ":5555"
-    subprocess.run(["adb", "connect", show], capture_output=True)
+    subprocess.run(["adb", "connect", show], capture_output=True, check=False)
     owner = adb(show, "shell", f"ls -ldn {APP_FILES}").split()
     uid = f"{owner[2]}:{owner[3]}"
     stamp = time.strftime("%Y%m%d-%H%M%S")
     backup = f"/data/local/tmp/adapt-backup-{stamp}"
-    adb(show, "shell", f"mkdir -p {backup} && cp {RECOGNISER}/selector.onnx "
-                       f"{RECOGNISER}/labels.tsv {RECOGNISER}/keywords.txt "
-                       f"{APP_FILES}/satellite.conf {backup}/")
-    print(f"what was there is kept in {backup} on the Show")
+    # A unit that has never been adapted, or one tools/install_show.py
+    # --prepare-for-sale emptied, has no network, value lists or keywords yet,
+    # so only what is there is kept.
+    targets = [f"{RECOGNISER}/{name}" for name in ("selector.onnx", "labels.tsv", "keywords.txt")]
+    there = [path for path in targets + [f"{APP_FILES}/satellite.conf"]
+             if adb(show, "shell", f"ls {path} 2>/dev/null", check=False).strip()]
+    if there:
+        adb(show, "shell", f"mkdir -p {backup} && cp {' '.join(there)} {backup}/")
+        print(f"what was there is kept in {backup} on the Show")
+    else:
+        print("the Show had no recogniser or settings of a household to keep")
     staging = f"/data/local/tmp/adapt-{stamp}"
     adb(show, "shell", f"mkdir -p {staging}")
     for name in ("selector.onnx", "labels.tsv", "keywords.txt"):
@@ -241,13 +203,18 @@ def send(show: str, model: Path, block: str, restart: bool, timings: dict) -> No
     updated.write_text(replace_settings(conf, block))
     adb(show, "push", str(updated), f"{staging}/satellite.conf")
     # cat into the existing files keeps their owner and their SELinux label;
-    # a copied file would be root's and unreadable to the application.
+    # a copied file would be root's and unreadable to the application. A file
+    # that was not there is made by the cat, so it is given the application's
+    # owner and its label afterwards, as tools/install_show.py does for the
+    # token.
+    made = [path for path in targets if path not in there]
     adb(show, "shell", " && ".join(
         [f"cat {staging}/{name} > {RECOGNISER}/{name}"
          for name in ("selector.onnx", "labels.tsv", "keywords.txt")]
         + [f"cat {staging}/satellite.conf > {APP_FILES}/satellite.conf",
-           f"chown {uid} {RECOGNISER}/* {APP_FILES}/satellite.conf",
-           f"rm -r {staging}"]))
+           f"chown {uid} {RECOGNISER}/* {APP_FILES}/satellite.conf"]
+        + ([f"chmod 600 {' '.join(made)}", f"restorecon {' '.join(made)}"] if made else [])
+        + [f"rm -r {staging}"]))
     if restart:
         adb(show, "shell", "am force-stop com.echoha.show; "
                            "am startservice -n com.echoha.show/.android.SatelliteService")

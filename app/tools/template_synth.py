@@ -1,20 +1,8 @@
 #!/usr/bin/env python3
-"""Synthesised speech of every command template, for training and matching.
+"""Generate practice commands and background conversation using Piper voices.
 
-Step 2 and step 3 of `docs/template-selection.md` need recordings of each
-template with each slot value, and the household has said most of them a few
-times at best and many of them never. This speaks them: each utterance picks a
-template, values for its slots, one of the ways people phrase it, and a voice,
-then puts the result through a simulated room at the level the Echo delivers.
-
-The voices are Piper's, including the multi-speaker ones (904 LibriTTS-R
-speakers, 109 VCTK speakers and 24 L2-ARCTIC non-native speakers), so the set
-has many more voices than templates. The room is the one in
-`tools/make_test_set.py` with its reverberation, distance and noise drawn at
-random per utterance rather than fixed, so a classifier cannot learn one room.
-
-Nothing here is household audio, so the output can live anywhere; it is not
-kept in the repository because it regenerates from a seed.
+The trainer chooses a command, fills in values from Home Assistant and
+adds simulated room noise and reverberation to the generated speech.
 
     tools/template_synth.py --voices <dir of .onnx voices> --out <dir> --count 20000
 """
@@ -41,12 +29,28 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from make_test_set import (COLOURATION_DB,  # noqa: E402
-                           NOISE_SPECTRUM_DB, apply_magnitude, frame_levels,
-                           resample)
-from template_labels import (DEFAULT_DURATIONS, DESTINATIONS, DEVICES,  # noqa: E402
-                             LISTS, TEMPLATES, TIMER_NAMES, WHEN, duration_of,
-                             frequent, item_rows, item_vocabulary, use_names)
+from make_test_set import (
+    COLOURATION_DB,
+    NOISE_SPECTRUM_DB,
+    apply_magnitude,
+    frame_levels,
+    resample,
+)
+from template_labels import (
+    DEFAULT_DURATIONS,
+    DESTINATIONS,
+    DEVICES,
+    HOUSEHOLD,
+    LISTS,
+    TEMPLATES,
+    TIMER_NAMES,
+    WHEN,
+    duration_of,
+    frequent,
+    item_rows,
+    item_vocabulary,
+    use_names,
+)
 
 # The household's common timer durations and list items, from a labelled
 # corpus. Half the timers and list additions use one of these, so a classifier
@@ -54,13 +58,8 @@ from template_labels import (DEFAULT_DURATIONS, DESTINATIONS, DEVICES,  # noqa: 
 # "something else" sounds like.
 COMMON: dict[str, list[str]] = {"duration": [], "item": []}
 
-# With a household's names, how many switch commands name the light or the fan
-# of the room the unit is in, whatever the number of devices. That is what a
-# household says to a unit most -- 35 of this house's 59 switch commands in the
-# test period were "light" -- and drawn at random among seventy device names it
-# was said too rarely to learn: a selector trained that way took "lights off"
-# for a music request. None without a names file, so this house's own sets
-# regenerate from their seeds exactly as before.
+# Give short commands like "lights on" enough examples even when the
+# snapshot contains many different devices.
 ROOM_WORDS = ("light", "lights", "fan", "fans")
 ROOM_WORD_SHARE = 0.0
 
@@ -138,8 +137,8 @@ BUG_TEXT = ["the music never paused", "it didn't hear me", "the timer is wrong",
 # Things people say near a unit that are not commands, including some that
 # use a command's words, which is what makes rejecting them hard.
 NOT_COMMANDS = [
-    "but it did, it's so weird", "it worked", "oh yeah", "okay that's not working",
-    "it's so funny", "maybe because we were just talking", "I don't know",
+    "the kite is still in the car", "blue stripes", "almost", "the paint is dry",
+    "the bus was early", "we took the path by the pond", "another spoon please",
     "what did you try", "I already tried that this morning", "that's not what I said",
     "can you hand me the salt", "dinner's almost ready", "where are my keys",
     "I'll do it later", "did you feed the cat", "we need to leave in ten minutes",
@@ -148,7 +147,7 @@ NOT_COMMANDS = [
     "what time do we have to be there", "the weather's been weird lately",
     "show me what you bought", "play with your brother", "stop doing that",
     "next time remember", "never mind what he said", "yes but not now",
-    "no I didn't", "that's a nice song", "it was showing earlier, it was just",
+    "no I didn't", "that's a nice song", "the last train stops at the airport",
     "I think it's broken again", "who left the fridge open", "how was school today",
     "go brush your teeth", "it's raining outside", "we're out of milk again",
     "I'm going to the store", "call grandma tonight", "the fan is so loud",
@@ -159,7 +158,7 @@ NOT_COMMANDS = [
     "I'm not hungry right now", "let's order pizza", "turn left at the light",
     "switch seats with me", "set the table please", "add some salt to the soup",
     "put it on the shelf", "it's almost six", "it takes ten minutes",
-    "it was on sale at costco", "the counter is sticky", "the fireplace is nice",
+    "the shop closes at six", "the shelf is dusty", "the curtains are new",
     "show me your homework", "go to bed", "what's for dinner", "thank you",
     "good morning", "good night", "excuse me", "sorry about that",
     "I'll be right back", "that sounds good", "really", "okay",
@@ -192,8 +191,6 @@ def utterance(rng: random.Random, template: str, pool: list[str]) -> tuple[str, 
         else:
             device = rng.choice(DEVICES)
         state = rng.choice(["on", "off"])
-        # "Lights on" and "light off" are how this house most often addresses
-        # the room's own light, so the bare form is drawn often for it.
         if device in ROOM_WORDS and rng.random() < 0.5:
             phrase = "{device} {state}"
         else:
@@ -231,16 +228,15 @@ def utterance(rng: random.Random, template: str, pool: list[str]) -> tuple[str, 
             name = ""
         return phrase.format(name=f"{name} " if name else ""), {"name": name}
     if template == "list_add":
-        # This house's five lists are drawn by how often each is used; a
-        # household's lists from its names file are drawn evenly.
-        lst = rng.choices(LISTS, [6, 3, 2, 1, 1] if len(LISTS) == 5 else None)[0]
+        weights = HOUSEHOLD.get("list_weights") if LISTS == HOUSEHOLD.get("lists") else None
+        lst = rng.choices(LISTS, weights)[0]
         item = (rng.choice(COMMON["item"]) if COMMON["item"] and rng.random() < 0.5
                 else rng.choice(pool))
         return (rng.choice(PHRASINGS["list_add"]).format(item=item, list=lst),
                 {"list": lst, "item": item})
     if template in ("time_date", "playback", "answer"):
         key = rng.choice(list(PHRASINGS[template]))
-        slot = list(TEMPLATES[template])[0]
+        slot = next(iter(TEMPLATES[template]))
         return rng.choice(PHRASINGS[template][key]), {slot: key}
     if template == "weather":
         when = rng.choice(WHEN)
@@ -442,7 +438,7 @@ def main() -> int:
                              "instead, which the item output should answer \"<other>\" to")
     parser.add_argument("--names", type=Path,
                         help="a household's names file (tools/show_settings.py --names): "
-                             "its device and list names replace this house's, and its "
+                             "its device and list names replace the defaults, and its "
                              "to-do items join the pool and are the common items")
     parser.add_argument("--list-only", action="store_true",
                         help="only list additions, with every item of the household "

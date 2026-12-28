@@ -34,7 +34,10 @@ https://creativecommons.org/licenses/by-sa/4.0/
 | NumPy | BSD-3-Clause | https://github.com/numpy/numpy |
 | soxr (python-soxr) | LGPL 2.1 | https://github.com/dofuuz/python-soxr |
 | websockets | BSD-3-Clause | https://github.com/python-websockets/websockets |
+| cryptography | Apache 2.0 or BSD-3-Clause | https://github.com/pyca/cryptography |
+| zeroconf | LGPL 2.1 or later | https://github.com/python-zeroconf/python-zeroconf |
 | Cactus Compute's `cactus-compute` and Whistle's model | Apache 2.0, as published | https://github.com/cactus-compute/cactus |
 
 The source of every GPL and LGPL part is at the address given, at the version recorded in
-`python/Lib/site-packages/*.dist-info`.
+`python/Lib/site-packages/*.dist-info` on Windows or
+`python/lib/python3.12/site-packages/*.dist-info` on macOS and Linux.

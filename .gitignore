@@ -1,0 +1,6 @@
+/dist/
+/work/
+/trial/
+/state/
+__pycache__/
+/app/tools/household.json

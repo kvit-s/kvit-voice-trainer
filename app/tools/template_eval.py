@@ -25,8 +25,8 @@ state is counted on its own, because a light switched the wrong way is the
 mistake a household notices most. Clips labelled `none` are scored on whether
 the method acted on them anyway.
 
-    tools/template_eval.py data/turns-20261003 \
-        --results data/turns-20261003/results --choices data/turns-20261003/choices
+    tools/template_eval.py data/test-clips \
+        --results data/test-clips/results --choices data/test-clips/choices
 """
 
 from __future__ import annotations
@@ -40,8 +40,16 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from template_labels import (DERIVED, DEVICES, TEMPLATES,  # noqa: E402
-                             canonical, item_key, label, prepared)
+from template_labels import (
+    DERIVED,
+    DEVICES,
+    TEMPLATES,
+    canonical,
+    item_key,
+    label,
+    list_pattern,
+    prepared,
+)
 
 # How close a transcript has to be to a command sentence, as difflib's ratio,
 # before the reader will call it that command. Chosen on the earlier corpus.
@@ -89,10 +97,9 @@ def _sentences() -> list[tuple[str, str, dict[str, str]]]:
 
 
 SENTENCES = _sentences()
-_LIST_WORDS = r"(?P<list>shopping|costco|cost co|grocery|groceries|home|maintenance)"
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def read_transcript(text: str) -> tuple[str, dict[str, str]]:
     """The command a transcript names, read leniently."""
     template, slots = label(text)
@@ -101,9 +108,10 @@ def read_transcript(text: str) -> tuple[str, dict[str, str]]:
     said = prepared(text)
     if not said:
         return "none", {}
-    # A list addition has an open item, so it is recognised by its frame.
+    # Use the configured list names, allowing alternative transcriptions.
+    lists = list_pattern("cost co", "groceries")
     match = re.search(rf"\b(?:add|put|at|ad|but|what|and)\b (?P<item>.+?) "
-                      rf"(?:to|on|in|under|onto) (?:the |my )?{_LIST_WORDS}", said)
+                      rf"(?:to|on|in|under|onto) (?:the |my )?{lists}", said)
     if match:
         found = match.group("list").replace("cost co", "costco").replace(
             "groceries", "grocery")

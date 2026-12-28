@@ -1,12 +1,7 @@
 #!/usr/bin/env python3
 """A Show's settings for working alone, and the recogniser's names, read from Home Assistant.
 
-Step 2 of `docs/echo-show-standalone-plan.md`. A unit working alone is told in
-`satellite.conf` which device names it may switch and which entities each one
-toggles (`alone_devices`), which to-do list each list name means
-(`alone_lists`), and which media player and weather entity it uses. Those were
-written by hand for `show1` and `show2`; this reads them out of Home Assistant
-instead, from the same things Home Assistant's own voice assistant goes by:
+Read the settings for a Show from the following Home Assistant data.
 
 - the entities exposed to it (`homeassistant/expose_entity/list`);
 - each one's name and spoken aliases (`config/entity_registry/get_entries`),
@@ -24,7 +19,7 @@ The rules, each of which `tools/test_show_settings.py` holds it to:
 
 - A device is a light, switch, fan or input boolean exposed to the voice
   assistant that is not a configuration or diagnostic entity. Garage doors,
-  the hot tub, sirens and alarms are left out unless `--allow` names them,
+  hot tubs, sirens and alarms are left out unless `--allow` names them,
   because a misheard command that toggles one is worse than a refusal.
 - Its spoken names are its aliases, and its own name where the aliases include
   None or there are none. A name is lower-cased, loses a model number in
@@ -32,9 +27,8 @@ The rules, each of which `tools/test_show_settings.py` holds it to:
   ("relay", "switch 1"); a registry name that says nothing gives way to the
   friendly name. A name ending in "switch" is also said without it, unless
   another entity already has the shorter name.
-- A name more than one room shares goes to the Show's room when one of them is
-  in it, and is left out otherwise: "counter light" is an alias of the
-  kitchen's counter lights and of the office's counter LEDs.
+- If several rooms share a name, prefer the device in the Show's room.
+  Omit ambiguous names when none of those devices are in its room.
 - "<room> light" and "<room> lights" are a room's lights, where no entity is
   called that already; "light" and "lights" are the Show's own room's lights,
   and "fan" and "fans" its fans.
@@ -80,9 +74,7 @@ DANGEROUS = ("garage door", "hot tub", "siren", "alarm")
 SETTINGS = ("do not disturb", "indicator", "detection", "disarming", "charge",
             "priority", "stream", "motion warning", "infrared")
 
-# What may be left when "switch" comes off the end of a name: something a
-# person calls a device. "tree light switch" is the tree light; "counter
-# switch" is not a counter.
+# Keep a shortened name only when it still identifies a kind of device.
 DEVICE_NOUNS = {"light", "lights", "lamp", "fan", "machine", "heater", "filter",
                 "pump", "leds", "router", "speaker", "tv"}
 
