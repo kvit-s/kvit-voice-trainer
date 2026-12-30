@@ -60,6 +60,8 @@ from template_labels import (
 PLAYBACK = TEMPLATES["playback"]["action"]
 ANSWERS = TEMPLATES["answer"]["answer"]
 TEMPLATE_NAMES = list(TEMPLATES) + ["none"]
+# "Up" and "down" are left out: the practice speech never says them.
+SWITCH_STATES = ["on", "off"]
 
 
 def heads(common: dict[str, list[str]]) -> dict[str, list[str]]:
@@ -76,12 +78,13 @@ def heads(common: dict[str, list[str]]) -> dict[str, list[str]]:
         "destination": DESTINATIONS,
         "action": PLAYBACK,
         "answer": ANSWERS,
+        "state": SWITCH_STATES,
     }
 
 
 # Which outputs a template reads, and the label slot each one stands for.
 READS = {
-    "switch": ["device"], "timer_set": ["duration", "name"],
+    "switch": ["device", "state"], "timer_set": ["duration", "name"],
     "timer_length": ["duration"], "timer_ask": ["name"], "timer_cancel": ["name"],
     "list_add": ["list", "item"], "time_date": ["which"], "weather": ["when"],
     "show": ["destination"], "playback": ["action"], "answer": ["answer"],

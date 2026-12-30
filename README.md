@@ -67,6 +67,14 @@ Updating keeps `state`, and uninstalling asks before deleting it. To move from
 the ZIP to the installer, copy your `state` folder there. On a Mac it is under
 `~/Library/Application Support/Kvit Voice Trainer/`.
 
+## Updating from 1.0.0
+
+A model trained with 1.0.1 tells “turn on” from “turn off”. With a model from
+1.0.0, both switch a device to its other state. Install the new version over
+the old one, open it, and on the Show open **Settings → Trainer** and tap
+**Train again**. The Show stays paired. On Linux, or with the Windows ZIP, move
+the `state` folder from the old folder into the new one first.
+
 ## Saved names and terminal commands
 
 Choose **Open saved names** to train from a Home Assistant snapshot without

@@ -44,6 +44,8 @@ def check_trainer(folder: Path) -> None:
             raise ValueError(f"Empty output file {name}")
     if "groceries=todo.groceries" not in (trial / "settings.conf").read_text():
         raise ValueError("Missing kitchen list in the generated settings")
+    if "state\ton\toff" not in (trial / "model/labels.tsv").read_text().splitlines():
+        raise ValueError("The model can't tell on from off")
     if "pantry light" not in (trial / "model/keywords.txt").read_text().splitlines():
         raise ValueError("Missing pantry light in the model keywords")
     print("The trainer produced a model and settings for the sample kitchen.")

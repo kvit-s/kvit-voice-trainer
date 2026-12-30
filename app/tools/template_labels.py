@@ -48,7 +48,7 @@ PLAYBACK = ["play", "pause", "stop", "next", "previous", "louder", "quieter",
             "mute"]
 ANSWERS = ["yes", "no"]
 
-# Home Assistant can determine the next state from the current device state.
+# Slots the scores leave out: a household can have "on" and "off" both toggle.
 DERIVED = {"switch": {"state"}}
 
 # Template name -> {slot: list of values}. An open slot has `None`: the
