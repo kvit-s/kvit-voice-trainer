@@ -4,18 +4,21 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import struct
 import subprocess
 import sys
 import time
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, font, messagebox, ttk
+from tkinter import filedialog, font, ttk
 
 import show_settings
 import trainer_pair
 from trainer_link import pairing, shows, training
 from trainer_link import updates as new_versions
+
+_LOGGER = logging.getLogger(__name__)
 
 # A package has the icon beside this file; the repository has it with the installer.
 ICONS = (Path(__file__).with_name("trainer.ico"),
@@ -33,12 +36,16 @@ DARK = {"page": "#18242b", "ink": "#e6eef1", "muted": "#a9bcc4", "accent": "#74d
         "button": "#263d44", "button over": "#30505a", "trough": "#30454d",
         "primary": "#00796b", "primary over": "#00685c", "primary text": "#ffffff",
         "off": "#2a3a42", "off text": "#93a7af"}
-STAGES = ("Connect", "Choose room", "Train")
-STEPS = ["Reading Home Assistant names"]
+STAGES = ("Connect", "Select room", "Train")
+STEPS = ["Reading terms from Home Assistant…"]
 for i in range(1, 5):
-    STEPS.extend([f"Creating practice speech · set {i} of 4",
-                  f"Processing speech · set {i} of 4"])
-STEPS.extend(["Training the recogniser", "Saving and checking the model"])
+    STEPS.extend([f"Creating practice speech, set {i} of 4…",
+                  f"Processing speech, set {i} of 4…"])
+STEPS.extend(["Training the voice model…", "Saving and checking the voice model…"])
+
+
+CANNOT_PAIR = "Can't start pairing. Close any other copy of the trainer and open it again."
+NOT_TERMS = "This file has no saved terms. Select another file."
 
 
 def icon_images(root):
@@ -97,13 +104,21 @@ def dark_title_bar(root, dark):
         wintypes.HWND(int(root.wm_frame(), 16)), 20, ctypes.byref(value), ctypes.sizeof(value))
 
 
+class Unusable(ValueError):
+    """Terms that can't be trained on; its text is for the window."""
+
+
+def counted(count, noun):
+    return f"{count} {noun}" + ("" if count == 1 else "s")
+
+
 class Window:
     def __init__(self, root, options):
         self.root, self.options = root, options
         self.store = self.device = self.job = self.task = self.listener = None
         self.trainings = {}
         self.updates = trainer_pair.updates_for(options)
-        self.opening = None
+        self.opening = self.question = None
         self.closed = False
         self.page = ""
         self.connection = "Starting the trainer…"
@@ -226,6 +241,7 @@ class Window:
 
     def heading(self, page, stage, title, detail):
         self.page = page
+        self.drop_question()
         self.root.unbind("<Return>")
         for child in self.body.winfo_children():
             child.destroy()
@@ -247,9 +263,9 @@ class Window:
     def connect(self):
         self.device = self.job = None
         self.heading("connect", 0, "Connect your Echo Show",
-                     "On the Show, open Settings → Trainer. Keep that page open and enter the "
-                     "10-character code below. Both devices need to be on the same network."
-                     + (" If Windows asks about network access, click Allow."
+                     "On the Echo Show, open Settings → Trainer and enter its code here. "
+                     "Use the same network for both."
+                     + (" If Windows asks about network access, select Allow."
                         if sys.platform == "win32" else ""))
         self.label(self.body, "Pairing code", bold=True).pack(anchor="w")
         self.code = ttk.Entry(self.body, font=("Courier", 19, "bold"), width=17)
@@ -260,19 +276,19 @@ class Window:
         self.status = self.label(self.body, self.connection, 10, "muted", wraplength=self.wrap)
         self.status.pack(anchor="w")
         self.update_panel()
-        self.actions("Pair Show", self.pair, "Open saved names…", self.open_file)
+        self.actions("Pair", self.pair, "Open saved terms…", self.open_file)
         self.primary.state(["disabled"])
         self.root.bind("<Return>", lambda _: self.pair())
 
     def update_panel(self):
-        """New versions of the Show's app, which a paired Show can get from this computer."""
+        """New versions of the Echo Show's app, which a paired one can get from this computer."""
         panel = self.frame(self.body, "panel")
         panel.pack(fill="x", pady=(22, 0))
         self.update_button = ttk.Button(panel, text="Open update file…", command=self.open_update)
         self.update_button.pack(side="right", padx=(12, 14), pady=14)
         words = self.frame(panel, "panel")
         words.pack(side="left", fill="both", expand=True, padx=(16, 0), pady=12)
-        self.label(words, "Show updates", bold=True).pack(anchor="w")
+        self.label(words, "Echo Show updates", bold=True).pack(anchor="w")
         width = self.wrap - self.update_button.winfo_reqwidth() - 42
         self.update_line = self.label(words, "", 10, "muted", wraplength=width, height=2)
         self.update_line.configure(anchor="nw")
@@ -285,7 +301,7 @@ class Window:
 
     def open_update(self):
         path = filedialog.askopenfilename(
-            title="Open an update for the Show",
+            title="Open update file",
             filetypes=[("Echo Show update", "*.zip latest.json"), ("All files", "*")])
         if path and not self.opening:
             self.update_button.state(["disabled"])
@@ -311,8 +327,9 @@ class Window:
                                         self.asked, self.accept_names,
                                         self.updates) as (store, announced):
             self.store = store
-            self.connection = ("Waiting for your Show…" if announced or self.options.no_announce
-                               else "Network discovery failed. Check your connection and reopen the trainer.")
+            self.connection = ("Waiting for your Echo Show…" if announced or self.options.no_announce
+                               else "Can't search the network. Check the connection, "
+                               "then open the trainer again.")
             while True:
                 if self.page == "connect":
                     self.refresh_updates()
@@ -333,14 +350,14 @@ class Window:
                 self.pick.pack(before=self.status, fill="x", pady=(0, 8))
             else:
                 self.pick.pack_forget()
-            self.say("Show found. Enter the code to pair." if len(ids) == 1
-                     else "Choose the Show that matches the code.", "accent")
+            self.say("Echo Show found. Enter its code." if len(ids) == 1
+                     else "Select the Echo Show that has this code", "accent")
             self.primary.state(["!disabled"])
         else:
             self.pick.pack_forget()
             text = self.connection
             if self.store.adopted():
-                text += " If already paired, tap Train again on your Show."
+                text += " Already paired? Tap Train again on the Echo Show."
             self.say(text, "muted")
             self.primary.state(["disabled"])
 
@@ -349,7 +366,7 @@ class Window:
             return
         code = self.code.get().strip()
         if not pairing.valid_code(code):
-            self.say("Check the 10 letters and numbers on the Show.", "error")
+            self.say("Enter the 10-character code from the Echo Show", "error")
             return
         self.device = self.waiting[self.pick.current()]
         self.code.delete(0, "end")
@@ -357,7 +374,7 @@ class Window:
         self.primary.state(["disabled"])
         self.secondary.state(["disabled"])
         self.pick.state(["disabled"])
-        self.say("Checking the code with your Show…", "accent")
+        self.say("Checking the code…", "accent")
         self.task = asyncio.create_task(self.submit(self.device, code))
 
     async def submit(self, device, code):
@@ -365,8 +382,8 @@ class Window:
         if self.page != "connect":
             return  # The names can arrive before the pairing task resumes.
         if result.adopted:
-            self.heading("paired", 0, "Show paired", "Waiting for your Home Assistant names. "
-                         "If the Show can't send them, check its sign-in and tap Train again.")
+            self.heading("paired", 0, "Echo Show paired", "Waiting for terms from the Echo Show… "
+                         "If none arrive, check that the Echo Show is signed in to Home Assistant.")
             self.actions("Back", self.connect, "Close", self.close)
         else:
             self.device = None
@@ -374,7 +391,7 @@ class Window:
             self.pick.state(["!disabled"])
             self.primary.state(["!disabled"])
             self.secondary.state(["!disabled"])
-            self.say(result.describe().capitalize() + ".", "error")
+            self.say(result.describe(), "error")
             self.code.focus_set()
 
     def accept_names(self, device):
@@ -385,17 +402,21 @@ class Window:
         self.job = training.Training(folder, trainer_pair.train_command(self.options),
                                      trainer_pair.train_options(self.options))
         self.trainings[device] = self.job
-        self.job.state, self.job.step = training.TRAINING, "Choosing the room"
+        self.job.state, self.job.step = training.TRAINING, "Selecting the room"
         try:
             room = json.loads((folder / "show.json").read_text())["room"]
             self.choose_room(json.loads((folder / "names.json").read_text()), room)
-        except (OSError, KeyError, TypeError, AttributeError, ValueError) as error:
-            self.job._failed("Check the Home Assistant rooms and names.")
+        except Unusable as error:
+            self.job._failed(str(error))
             self.problem(str(error))
+        except (OSError, KeyError, TypeError, AttributeError, ValueError):
+            _LOGGER.exception("the terms could not be read")
+            self.job._failed("Couldn't read the terms. Tap Train again on the Echo Show.")
+            self.problem(self.job.reason)
 
     def open_file(self):
-        path = filedialog.askopenfilename(title="Open a Home Assistant snapshot",
-                                          filetypes=[("Home Assistant snapshot", "*.json")])
+        path = filedialog.askopenfilename(title="Open saved terms",
+                                          filetypes=[("Saved terms", "*.json")])
         if not path:
             return
         try:
@@ -403,23 +424,27 @@ class Window:
             names = json.loads(data)
             if not isinstance(names, dict) or any(
                     not isinstance(names.get(key), kind) for key, kind in shows.PARTS.items()):
-                raise ValueError("Choose a Home Assistant snapshot from the trainer.")
+                raise Unusable(NOT_TERMS)
             folder = self.options.state / "manual"
             folder.mkdir(parents=True, exist_ok=True)
             shows.write_atomic(folder / "names.json", data)
             self.job = training.Training(folder, trainer_pair.train_command(self.options),
                                          trainer_pair.train_options(self.options))
             self.choose_room(names, "")
-        except (OSError, KeyError, TypeError, AttributeError, ValueError) as error:
+        except Unusable as error:
             self.problem(str(error))
+        except (OSError, KeyError, TypeError, AttributeError, ValueError):
+            _LOGGER.exception("%s could not be read", path)
+            self.problem(NOT_TERMS)
 
     def choose_room(self, names, room):
         self.house = show_settings.build(names)
         self.areas = sorted(self.house.areas, key=self.house.areas.get)
         if not self.areas:
-            raise ValueError("Add a room in Home Assistant, then send the names again.")
-        self.heading("room", 1, "Where is the Show?",
-                     "Choose the room the Show is in so it knows which light or fan you mean.")
+            raise Unusable("Home Assistant has no rooms. Add one, then tap Train again on the "
+                           "Echo Show.")
+        self.heading("room", 1, "Which room is the Echo Show in?",
+                     "“Turn on the light” means the light in this room.")
         labels = {a["area_id"]: a["name"] for a in names["areas"]}
         self.room = self.combobox(self.body, values=[labels[key] for key in self.areas],
                                   font=(self.family, 12))
@@ -436,8 +461,8 @@ class Window:
                     padx=12, pady=10, highlightthickness=0), bg="panel", fg="ink")
         self.names.pack(fill="x", pady=(6, 8))
         self.preview()
-        destination = ("The Show will download the model and restart." if self.device
-                       else "The model will be saved on this computer.")
+        destination = ("The Echo Show then downloads the voice model and restarts."
+                       if self.device else "The voice model is then saved on this computer.")
         self.label(self.body, "Training can take over an hour. " + destination, 10, "muted",
                    wraplength=self.wrap).pack(anchor="w")
         self.actions("Start training", self.train, "Back", self.back)
@@ -446,7 +471,7 @@ class Window:
         room = self.areas[self.room.current()]
         devices, _ = show_settings.devices_for(self.house, room, self.local.get())
         lists = show_settings.lists_for(self.house)
-        self.summary.configure(text=f"Device names ({len(devices)})    ·    List names ({len(lists)})")
+        self.summary.configure(text=f"{counted(len(devices), 'device')} · {counted(len(lists), 'list')}")
         self.names.configure(state="normal")
         self.names.delete("1.0", "end")
         self.names.insert("end", ", ".join(devices) + "\n" + ", ".join(lists))
@@ -454,7 +479,7 @@ class Window:
 
     def back(self):
         if self.job and self.job.state == training.TRAINING:
-            self.job._failed("Training cancelled on the computer.")
+            self.job._failed("Training canceled on the computer.")
         self.connect()
 
     def train(self):
@@ -466,8 +491,7 @@ class Window:
         elif not self.local.get() and "--room-only" in self.job.options:
             self.job.options.remove("--room-only")
         self.heading("training", 2, "Training for " + self.room.get(),
-                     "Keep this window open. Your computer creates the practice commands "
-                     "and trains the model locally.")
+                     "Keep this window open.")
         self.stage = self.label(self.body, "Starting…", bold=True, wraplength=self.wrap)
         self.stage.pack(anchor="w")
         self.progress = ttk.Progressbar(self.body, maximum=training.STEPS, length=self.wrap)
@@ -476,41 +500,97 @@ class Window:
         self.count.pack(anchor="w")
         self.started = time.monotonic()
         self.task = asyncio.create_task(self.run_training(room))
-        ttk.Button(self.body, text="Stop training", command=self.stop).pack(anchor="e", pady=(24, 0))
+        ttk.Button(self.body, text="Stop training…", command=self.stop).pack(anchor="e", pady=(24, 0))
 
     async def run_training(self, room):
         if not await self.job.run(room):
-            self.problem(self.job.reason)
+            self.problem(self.job.reason, self.job.details)
         elif not self.device:
-            self.complete("Files saved", f"Your model and settings are in {self.job.folder / 'work'}.")
+            self.complete("Voice model saved", f"It's in {self.job.folder / 'work'}.")
         else:
-            self.heading("transfer", 2, "Waiting for the Show",
-                         "The model is ready. Keep this window open while the Show downloads "
-                         "it and restarts. This can take a few minutes.")
+            self.heading("transfer", 2, "Sending the voice model to the Echo Show",
+                         "Keep this window open. The Echo Show restarts when it has the model.")
             self.actions("Close", self.close, "Back", self.connect)
 
     def asked(self, device, have):
         if (self.page == "transfer" and device == self.device and self.job.result
                 and have == self.job.result["version"]):
-            self.complete("Your Show is ready", "The Show confirmed it has the new model. "
-                          "You can close the trainer and try a voice command.")
+            self.complete("Your Echo Show is ready", "Try a voice command.")
 
     def complete(self, title, message):
         self.heading("complete", 3, title, message)
-        self.actions("Done", self.close, "Set up another Show", self.connect)
+        self.actions("Close", self.close, "Set up another Echo Show", self.connect)
 
-    def problem(self, reason):
-        self.heading("error", 0, "Setup stopped", reason[-450:])
+    def problem(self, reason, details=""):
+        """A page with what went wrong as its title, what to do about it under it, and the
+        training script's last lines behind a button."""
+        title, _, advice = reason.partition(". ")
+        self.heading("error", 0, title.rstrip("."), advice)
+        if details:
+            lines = self.paint(
+                tk.Text(self.body, height=min(10, details.count("\n") + 2), width=1, wrap="word",
+                        font=(self.family, 10), bd=0, padx=12, pady=10, highlightthickness=0),
+                bg="panel", fg="ink")
+            lines.insert("end", details)
+            lines.configure(state="disabled")
+
+            def show():
+                shown = bool(lines.winfo_manager())
+                more.configure(text="Show details" if shown else "Hide details")
+                lines.pack_forget() if shown else lines.pack(fill="x", pady=(12, 0))
+            more = ttk.Button(self.body, text="Show details", command=show)
+            more.pack(anchor="w")
         self.actions("Try again", self.connect, "Close", self.close)
 
+    def ask(self, title, detail, yes, action, no):
+        """A question with its own two buttons, which Tk's ready-made one can't have.
+
+        It doesn't wait for the answer: the training goes on behind it, and when that
+        moves the window to another page, the question goes too.
+        """
+        self.drop_question()
+        box = self.question = self.paint(tk.Toplevel(self.root), bg="page")
+        box.title("Kvit Voice Trainer")
+        box.transient(self.root)
+        box.resizable(False, False)
+        box.protocol("WM_DELETE_WINDOW", self.drop_question)
+        box.bind("<Escape>", lambda _: self.drop_question())
+        self.label(box, title, 15, bold=True).pack(anchor="w", padx=28, pady=(24, 0))
+        self.label(box, detail, color="muted").pack(anchor="w", padx=28, pady=(6, 20))
+        row = self.frame(box, "page")
+        row.pack(fill="x", padx=28, pady=(0, 24))
+
+        def agreed():
+            self.drop_question()
+            action()
+        keep = ttk.Button(row, text=no, command=self.drop_question, style="Primary.TButton")
+        keep.pack(side="right")
+        ttk.Button(row, text=yes, command=agreed).pack(side="right", padx=(0, 12))
+        box.update_idletasks()
+        box.geometry(f"+{self.root.winfo_rootx() + (self.root.winfo_width() - box.winfo_reqwidth()) // 2}"
+                     f"+{self.root.winfo_rooty() + 120}")
+        dark_title_bar(box, self.dark)
+        box.grab_set()
+        keep.focus_set()
+
+    def drop_question(self):
+        if self.question is not None:
+            self.question.destroy()
+            self.question = None
+
     def stop(self):
-        if self.task and messagebox.askyesno("Stop training?", "Stop this run and return to setup?"):
-            self.task.cancel()
+        if self.task:
+            self.ask("Stop training?", "The progress so far is lost.", "Stop training",
+                     lambda: self.task and self.task.cancel(), "Keep training")
 
     def close(self):
-        if self.page != "training" or messagebox.askyesno(
-                "Stop training?", "Closing the trainer stops this run. Continue?"):
+        def end():
             self.closed = True
+        if self.page == "training":
+            self.ask("Stop training and close?", "The progress so far is lost.",
+                     "Stop and close", end, "Keep training")
+        else:
+            end()
 
     async def run(self):
         self.listener = asyncio.create_task(self.listen())
@@ -523,7 +603,9 @@ class Window:
                     looked = time.monotonic()
                     self.follow_system()
                 if self.listener.done():
-                    self.connection = f"Can't start pairing. {self.listener.exception()}"
+                    if self.connection != CANNOT_PAIR:
+                        _LOGGER.error("pairing stopped", exc_info=self.listener.exception())
+                    self.connection = CANNOT_PAIR
                     if self.page == "connect":
                         self.say(self.connection, "error")
                 if self.task and self.task.done():

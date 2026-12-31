@@ -51,11 +51,19 @@ LIST_STANDS_S = 60 * 60.0
 RETRY_S = 60.0
 PLAIN_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*")
 CHECKSUM = re.compile(r"[0-9a-f]{64}")
-NEXT = "On the Show, open Settings → Device options and tap Check for updates."
+NEXT = "On the Echo Show, open Settings → Device options and tap Check for updates."
 
 
 class Wrong(Exception):
     """An update that can't be used; the message says why."""
+
+
+# English whatever the computer's language, like the rest of the window.
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August",
+          "September", "October", "November", "December")
+
+DAMAGED = "This update file is damaged. Download it again."
+NOT_ONE = "This file isn't an update for the Echo Show."
 
 
 def entries(listed: dict) -> list[dict]:
@@ -74,7 +82,8 @@ def newest(listed: dict) -> int:
 def read_list(data: bytes) -> dict:
     """The version list in `data`, with every field used here checked; raises Wrong."""
     if len(data) > LONGEST_LIST:
-        raise Wrong("The version list is too long.")
+        _LOGGER.info("updates: the version list is longer than %d bytes", LONGEST_LIST)
+        raise Wrong(DAMAGED)
     try:
         listed = json.loads(data.decode())
         for entry in entries(listed):
@@ -92,7 +101,8 @@ def read_list(data: bytes) -> dict:
             if total > LARGEST_VERSION:
                 raise ValueError("a version is too large")
     except (ValueError, KeyError, TypeError, AttributeError) as error:
-        raise Wrong(f"The version list can't be read ({error}).") from error
+        _LOGGER.info("updates: the version list can't be read: %r", error)
+        raise Wrong(DAMAGED) from error
     return listed
 
 
@@ -112,7 +122,8 @@ def copy_checked(source, part: dict, into: Path,
                 digest.update(block)
                 handle.write(block)
         if got != part["size"] or digest.hexdigest() != part["sha256"].lower():
-            raise Wrong(f"{part['file']} is damaged. Download the update again.")
+            _LOGGER.info("updates: %s doesn't match the version list", part["file"])
+            raise Wrong(DAMAGED)
         os.replace(partial, into / part["file"])
     finally:
         partial.unlink(missing_ok=True)
@@ -185,16 +196,17 @@ class Updates:
             whole = [entry["version"] for entry in entries(listed)
                      if all((incoming / part["file"]).is_file() for part in parts(entry))]
             if not whole:
-                raise Wrong("Some of the update's files are missing.")
+                raise Wrong("Some update files are missing. Put them all in one folder.")
             self._opened = None
             shutil.rmtree(into, ignore_errors=True)
             os.replace(incoming, into)
         except (OSError, zipfile.BadZipFile, RuntimeError, NotImplementedError) as error:
-            raise Wrong(f"The update can't be opened ({error}).") from error
+            _LOGGER.info("updates: %s can't be opened: %r", path, error)
+            raise Wrong("Can't open this update file. Download it again.") from error
         finally:
             shutil.rmtree(incoming, ignore_errors=True)
         self._opened = (data, listed)
-        self._say(f"Version {max(whole)} is ready. On the Show, tap Check for updates.",
+        self._say(f"Version {max(whole)} is ready. On the Echo Show, tap Check for updates.",
                   "accent")
         return max(whole)
 
@@ -203,7 +215,7 @@ class Updates:
         if zipfile.is_zipfile(path):
             with zipfile.ZipFile(path) as bundle:
                 if LIST not in bundle.namelist():
-                    raise Wrong("This isn't an update for the Show.")
+                    raise Wrong(NOT_ONE)
                 with bundle.open(LIST) as source:
                     data = source.read(LONGEST_LIST + 1)
                 for part in self._named(read_list(data)):
@@ -216,7 +228,7 @@ class Updates:
         try:
             listed = read_list(data)
         except Wrong as error:
-            raise Wrong("This isn't an update for the Show.") from error
+            raise Wrong(NOT_ONE) from error
         for part in self._named(listed):
             beside = path.with_name(part["file"])
             if beside.is_file():
@@ -248,21 +260,28 @@ class Updates:
         self._offered = (listed, folder)
         general = listed["app"]
         if have >= newest(listed):
-            self._say(f"Your Show is up to date (version {have}).", "accent")
+            self._say(f"Your Echo Show is up to date (version {have}).", "accent")
         elif self._opened is None and have < general["version"] and self._later(general):
-            self._say(f"Your Show has version {have}. Version {general['version']} comes out on"
-                      f" {self._later(general)}.")
+            self._say(f"Version {general['version']} is available from {self._later(general)}.")
         elif have >= general["version"]:
             # What is newer is for single Shows, and this one knows whether it is one.
-            self._say(f"Your Show has version {have}.", "accent")
+            self._say(f"Your Echo Show has version {have}.", "accent")
         return data.decode(), self._opened is not None
 
     @staticmethod
     def _later(entry: dict) -> str:
-        """The day a version comes out for everybody, or "" when it is out."""
+        """The day a version comes out for everybody, as "January 6", or "" when it is out."""
         groups = entry.get("groups")
         date = groups.get("everyone") if isinstance(groups, dict) else None
-        return date if isinstance(date, str) and datetime.date.today().isoformat() < date else ""
+        today = datetime.date.today()
+        if not isinstance(date, str) or date <= today.isoformat():
+            return ""
+        try:
+            day = datetime.date.fromisoformat(date)
+        except ValueError:
+            return date
+        return f"{MONTHS[day.month - 1]} {day.day}" + (f", {day.year}" if day.year > today.year + 1
+                                                       else "")
 
     async def _read_site(self) -> None:
         stands = LIST_STANDS_S if self._listed else RETRY_S
@@ -296,14 +315,14 @@ class Updates:
                 return None
             task, self._fetching = self._fetching, None
             if error := task.exception():
-                self._say("The update couldn't be downloaded. It will be tried again.", "error")
+                self._say("Couldn't download the update. The trainer tries again soon.", "error")
                 raise Wrong(str(error))
         missing = [part for part in wanted
                    if not await asyncio.to_thread(holds, folder, part)]
         if not missing:
             return [folder / name for name in names]
         if folder.name == "opened":
-            self._say("The update file has no version for this Show.", "error")
+            self._say("This update isn't for your Echo Show. Open another file.", "error")
             raise Wrong("the update file doesn't have it")
         self._say("Downloading the update…")
         self._fetching = asyncio.create_task(
@@ -321,15 +340,16 @@ class Updates:
                 copy_checked(source, part, folder, self._stopped)
 
     def sending(self, done: int, total: int) -> None:
-        self._say(f"Sending the update to your Show… {100 * done // total}%", "progress")
+        self._say(f"Sending the update to your Echo Show… {100 * done // total}%", "progress")
 
     def ended(self, kept: bool) -> None:
         """The Show has the whole update and checked it, or the connection ended before that."""
         if kept:
-            self._say("Your Show has the update. To install it now, tap Install update on it.", "accent")
+            self._say("Update sent. To install it now, tap Install update on the Echo Show.",
+                      "accent")
             self.sent.set()
         else:
-            self._say("The update didn't arrive. The Show will ask again.", "error")
+            self._say("Couldn't send the update. The Echo Show tries again soon.", "error")
 
     async def close(self) -> None:
         """End a download that is under way."""

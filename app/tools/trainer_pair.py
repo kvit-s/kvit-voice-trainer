@@ -134,7 +134,7 @@ async def run(arguments: argparse.Namespace) -> int:
 
     def names_arrived(device_id: str, folder: Path) -> None:
         """Start training at once, before the Show, told its names were taken, asks how it is going."""
-        print(f"Names from {device_id} kept in {folder}.", flush=True)
+        print(f"Saved terms from the Echo Show in {folder}.", flush=True)
         if arguments.no_train:
             arrived.put_nowait((device_id, folder))
             return
@@ -163,9 +163,9 @@ async def run(arguments: argparse.Namespace) -> int:
                        updates) as opened:
         store, announced = opened
         paired = [show.name for show in store.adopted()]
-        print(f"Waiting for a Show on port {arguments.port}"
-              + ("" if announced else "; not announced on the network")
-              + (f". Paired already: {', '.join(paired)}" if paired else "") + ".", flush=True)
+        print(f"Waiting for the Echo Show on port {arguments.port}."
+              + ("" if announced else " Can't search the network.")
+              + (f" Paired: {', '.join(paired)}." if paired else ""), flush=True)
         return await wait_for_show(arguments, store, trainings, arrived, asked, running, updates)
 
 
@@ -186,7 +186,7 @@ async def wait_for_show(arguments, store, trainings, arrived, asked, running, up
                     return 1
                 if arguments.pair_only:
                     return 0
-                print("Waiting for the Show to send its Home Assistant names.", flush=True)
+                print("Waiting for terms from the Echo Show…", flush=True)
                 pairing_task = asyncio.create_task(pair_shows(store, arguments, again=True))
             if sent_task in done:
                 return 0
@@ -200,12 +200,11 @@ async def wait_for_show(arguments, store, trainings, arrived, asked, running, up
                     continue
                 if training is not None and training.state == trained.READY \
                         and training.result is not None and training.result["version"] == have:
-                    print(f"{device_id} holds what was trained for it, version {have}.",
+                    print("The Echo Show has the new voice model.",
                           flush=True)
                     return 0
                 if training is not None and training.state == trained.FAILED:
-                    print(f"The training failed and {device_id} was told: {training.reason}",
-                          flush=True)
+                    print("\n".join(filter(None, [training.reason, training.details])), flush=True)
                     return 1
                 asked_task = asyncio.create_task(asked.get())
     finally:
@@ -251,10 +250,10 @@ async def pair_shows(store: adoption.AdoptionStore, arguments: argparse.Namespac
             continue
         entry = waiting[0]
         code = given or await loop.run_in_executor(
-            None, input, f"A Show is waiting ({entry.peer}). Type the code it shows: ")
+            None, input, f"Echo Show found at {entry.peer}. Enter its code: ")
         result = await store.submit_code(entry.device_id, code.strip(),
                                          arguments.show_name or entry.device_id)
-        print(result.describe().capitalize() + ".", flush=True)
+        print(result.describe(), flush=True)
         if result.adopted:
             return True
         if given:
@@ -267,7 +266,7 @@ def parse_args(argv=None) -> argparse.Namespace:
                         help="where the trainer's key and its record of paired Shows are kept")
     parser.add_argument("--port", type=int, default=PORT)
     parser.add_argument("--host", default="0.0.0.0")
-    parser.add_argument("--name", default="kvit voice trainer")
+    parser.add_argument("--name", default="Kvit Voice Trainer")
     parser.add_argument("--show-name", default="", help="what to call the Show; its identifier if empty")
     parser.add_argument("--code", default="", help="the code the Show shows, instead of asking")
     parser.add_argument("--no-announce", action="store_true", help="do not announce on the network")

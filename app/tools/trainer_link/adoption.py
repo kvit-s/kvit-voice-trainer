@@ -78,14 +78,15 @@ class CodeResult:
 
     def describe(self) -> str:
         if self.adopted:
-            return f"paired with {self.name}"
+            return f"Paired with {self.name}."
         if self.outcome == WRONG_CODE:
-            return "that code was wrong"
+            return "Incorrect code. Check the code on the Echo Show."
         if self.outcome == RATE_LIMITED:
-            return f"too many wrong codes; try again in {self.seconds:.0f} s"
+            return (f"Too many attempts. Try again in {self.seconds:.0f} "
+                    + ("second." if f"{self.seconds:.0f}" == "1" else "seconds."))
         if self.outcome == UNKNOWN_DEVICE:
-            return "no Show is waiting with that identifier"
-        return "the Show did not finish pairing"
+            return "The Echo Show stopped waiting. Open Settings → Trainer on it again."
+        return "The Echo Show didn't finish pairing. Try again."
 
 
 @dataclass

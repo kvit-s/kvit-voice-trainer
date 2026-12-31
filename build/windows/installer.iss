@@ -78,7 +78,7 @@ begin
   Folder := ExpandConstant('{app}');
   if not (DirExists(Folder + '\state') or DirExists(Folder + '\work')) then
     exit;
-  if MsgBox('Also delete paired Shows and trained models?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+  if MsgBox('Also delete paired Echo Show devices and voice models?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
   begin
     DelTree(Folder + '\state', True, True, True);
     DelTree(Folder + '\work', True, True, True);

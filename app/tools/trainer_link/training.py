@@ -55,7 +55,7 @@ class Training:
         self.state = IDLE
         self.step = ""
         self.done = 0
-        self.reason = ""
+        self.reason = self.details = ""
         self.result: dict | None = None
         kept = self.folder / "result.json"
         if kept.exists():
@@ -71,7 +71,8 @@ class Training:
         if self.state == TRAINING:
             status.update(step=self.step, done=self.done, steps=STEPS)
         elif self.state == FAILED:
-            status["reason"] = self.reason
+            # The Show only logs it, so what the program said goes along.
+            status["reason"] = self.reason + (f" ({self.details})" if self.details else "")
         elif self.result is not None:
             status["version"] = self.result["version"]
         return status
@@ -92,7 +93,7 @@ class Training:
         except Exception as error:
             _LOGGER.exception("training: stopped by an error")
             await self._stop()
-            return self._failed(f"the trainer stopped: {error!r}")
+            return self._failed("Couldn't finish training. Try again.", repr(error))
 
     async def _stop(self) -> None:
         """Stop the training script and its children, including the speech workers."""
@@ -115,10 +116,11 @@ class Training:
 
     async def _run(self, room: str) -> bool:
         work = self.folder / "work"
-        self.state, self.step, self.done, self.reason = TRAINING, "starting", 0, ""
+        self.state, self.step, self.done = TRAINING, "starting", 0
+        self.reason = self.details = ""
         if not room:
-            return self._failed("the Show has no room; choose one when signing in to"
-                                " Home Assistant on it")
+            return self._failed("Select a room for the Echo Show. Open Settings → Home "
+                                "Assistant on it.")
         # A cancelled export must never be offered under the previous version.
         (self.folder / "result.json").unlink(missing_ok=True)
         self.result = None
@@ -133,7 +135,8 @@ class Training:
                 *command, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT, **flags)
         except OSError as error:
-            return self._failed(f"the training could not start: {error}")
+            return self._failed("Couldn't start training. Install the trainer again.",
+                                str(error))
         self._process = process
         last: list[str] = []
         assert process.stdout is not None
@@ -150,19 +153,21 @@ class Training:
                 self.done += 1
         code = await process.wait()
         if code != 0:
-            return self._failed(f"the training stopped (exit {code}): " + " / ".join(last))
+            return self._failed("Couldn't finish training. Try again.",
+                                "\n".join([*last, f"Exit code {code}"]))
         try:
             self.result = describe(work, self.folder / "result.json")
         except OSError as error:
-            return self._failed(f"the training left no result: {error}")
+            return self._failed("Couldn't save the voice model. Train again.", str(error))
         self.state = READY
         _LOGGER.info("training: done in %.1f min, version %s",
                      (time.monotonic() - started) / 60, self.result["version"])
         return True
 
-    def _failed(self, reason: str) -> bool:
-        self.state, self.reason = FAILED, reason
-        _LOGGER.error("training: %s", reason)
+    def _failed(self, reason: str, details: str = "") -> bool:
+        """*reason* is for the person at the window; *details* are what the program said."""
+        self.state, self.reason, self.details = FAILED, reason, details
+        _LOGGER.error("training: %s%s", reason, f" ({details})" if details else "")
         return False
 
     def payload(self) -> list[Path]:

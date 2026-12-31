@@ -2,7 +2,7 @@
 
 Kvit Voice Trainer teaches your converted Echo Show 8 the names of the devices and lists in your Home Assistant. It runs on your computer, creates practice speech with six different voices and trains a small model on it. When it's done, your Echo Show can recognise the commands on its own, and you can close the trainer.
 
-You need a Windows, Mac or Linux computer with at least 8 GB of memory and about 7 GB of free disk space. A second Show requires more space for its own practice speech and model. You don't need to install Python or any speech software, since the trainer includes them.
+You need a Windows, Mac or Linux computer with at least 8 GB of memory and about 7 GB of free disk space. A second Echo Show requires more space for its own practice speech and model. You don't need to install Python or any speech software, since the trainer includes them.
 
 ## Installing the trainer
 
@@ -30,41 +30,41 @@ cd kvit-voice-trainer-linux-x86_64
 
 ## Preparing Home Assistant
 
-- Sign the Show in to Home Assistant using an administrator account. Home Assistant only shows the list of exposed devices to administrators.
-- Go to Home Assistant's voice assistant settings, and expose the devices you want to control to Assist. The Show can switch lights, switches, fans and on/off helpers.
+- Sign the Echo Show in to Home Assistant using an administrator account. Home Assistant only shows the list of exposed devices to administrators.
+- Go to Home Assistant's voice assistant settings, and expose the devices you want to control to Assist. The Echo Show can switch lights, switches, fans and on/off helpers.
 - If you want to add items to your to-do lists by voice, expose them as well.
 - Put your devices in rooms (called areas in Home Assistant). At least one area is required.
 
-## Training your Show
+## Training your Echo Show
 
-As soon as you pair the Show, it sends your Home Assistant rooms and devices, the current states of the exposed devices and the items on the exposed lists to the trainer. The trainer stores all of this on your computer. The Home Assistant access token remains on the Show and is never sent to the trainer.
+As soon as you pair the Echo Show, it sends your Home Assistant rooms and devices, the current states of the exposed devices and the items on the exposed lists to the trainer. The trainer stores all of this on your computer. The Home Assistant access token remains on the Echo Show and is never sent to the trainer.
 
-1. Connect the computer and the Show to the same home network, and open the trainer. If Windows asks if you want to allow networks to access **Python** or **pythonw.exe**, click **Allow**. That's the program running the trainer, which the Show can't reach if you don't. On a Mac, allow access to the local network.
-2. Open **Settings → Trainer** on the Show. The first time, the Show will display a code of ten characters. Keep that page open, type the code in the trainer and click **Pair Show**. If the Show is already paired, tap **Train again** on it.
-3. In the trainer, select the room the Show is in (so it knows which light you are referring to by "turn on the light") and check the names. To switch only devices in this room, tick **Only control devices in this room**.
-4. Click **Start training**. This can take over an hour. Your Show then downloads the model and restarts its app. Keep the trainer open until you see **Your Show is ready**.
+1. Connect the computer and the Echo Show to the same home network, and open the trainer. If Windows asks if you want to allow networks to access **Python** or **pythonw.exe**, click **Allow**. That's the program running the trainer, which the Echo Show can't reach if you don't. On a Mac, allow access to the local network.
+2. Open **Settings → Trainer** on the Echo Show. The first time, the Echo Show will display a code of ten characters. Keep that page open, type the code in the trainer and click **Pair**. If the Echo Show is already paired, tap **Train again** on it.
+3. In the trainer, select the room the Echo Show is in (so it knows which light you are referring to by "turn on the light") and check the terms. To switch only devices in this room, tick **Only control devices in this room**.
+4. Click **Start training**. This can take over an hour. Your Echo Show then downloads the model and restarts its app. Keep the trainer open until you see **Your Echo Show is ready**.
 
-If you add or rename a device or a list later, open the trainer, tap **Train again** on the Show, and repeat steps 3 and 4.
+If you add or rename a device or a list later, open the trainer, tap **Train again** on the Echo Show, and repeat steps 3 and 4.
 
 ## Connection problems
 
-- Make sure the computer and Show are on the same network and that the Show is signed in to Home Assistant.
+- Make sure the computer and the Echo Show are on the same network and that the Echo Show is signed in to Home Assistant.
 - If you didn't click **Allow** on Windows, go to **Windows Security → Firewall & network protection → Allow an app through firewall** and click the **Change settings** button. Check both boxes for **python** and **pythonw.exe** and click **OK**. If you have other Python programs, **Details** will tell you which are in the trainer's folder. You need to be an administrator to do this.
 - If you are using another firewall, allow the trainer to accept connections on TCP ports 10795 and 10796 and allow local network discovery.
 
-## Updating the Show without internet
+## Updating the Echo Show without internet
 
-The Show normally downloads its own updates. If your network prevents the Show from accessing the internet, it can get them from the trainer once the two are paired. This requires at least version 1.1 of the trainer and at least version 524571 of the Show's software.
+The Echo Show normally downloads its own updates. If your network prevents the Echo Show from accessing the internet, it can get them from the trainer once the two are paired. This requires at least version 1.1 of the trainer and at least version 524571 of the Echo Show's software.
 
 1. Open the trainer and leave it open. If the computer has internet access, proceed to step 2. Otherwise click **Open update file…** and choose the update file you were given.
-2. On the Show, open **Settings → Device options** and tap **Check for updates**. If you didn't open a file, the trainer now downloads the update from blog.kvit.app. It only contacts that site when a paired Show asks.
-3. The Show checks the update and installs it during the night. To install the update immediately, tap **Install update**. The Show will reject update files that are not designed for it.
+2. On the Echo Show, open **Settings → Device options** and tap **Check for updates**. If you didn't open a file, the trainer now downloads the update from blog.kvit.app. It only contacts that site when a paired Echo Show asks.
+3. The Echo Show checks the update and installs it during the night. To install the update immediately, tap **Install update**. The Echo Show will reject update files that are not designed for it.
 
 If you don't have an update file, you can download one on a different computer. Save <https://blog.kvit.app/echo-show/latest.json> and the other files it mentions (which are also available from the same address) to a single folder. Then open `latest.json` with **Open update file…**.
 
 ## Updating the trainer
 
-If you installed the trainer on Windows or a Mac, install the new version over the old one. Your paired Shows and their models are kept because the trainer stores them in a folder called `state`.
+If you installed the trainer on Windows or a Mac, install the new version over the old one. Your paired Echo Shows and their models are kept because the trainer stores them in a folder called `state`.
 
 If you're using Linux or the ZIP version on Windows, extract the new version and move the `state` folder from the old folder to the new one before launching the trainer. If you're switching from the ZIP to the installer, untick the checkbox on the last page of the installer that starts the trainer. Then copy the `state` folder to the new installation folder and open the trainer.
 
@@ -75,33 +75,33 @@ If you're using Linux or the ZIP version on Windows, extract the new version and
 | Mac | `~/Library/Application Support/Kvit Voice Trainer/` |
 | Linux | beside `kvit-voice-trainer` |
 
-You should keep this folder private. It contains the key that identifies your computer to the Show and what each Show sent you, with its practice speech and model. The Windows uninstaller will ask before it deletes this folder.
+You should keep this folder private. It contains the key that identifies your computer to the Echo Show and what each Echo Show sent you, with its practice speech and model. The Windows uninstaller will ask before it deletes this folder.
 
-If you trained your Show with version 1.0.0, tap **Train again** on it. A 1.0.0 model will make "turn on" and "turn off" both switch a device to its other state. Models made with version 1.0.1 or later distinguish between them.
+If you trained your Echo Show with version 1.0.0, tap **Train again** on it. A 1.0.0 model will make "turn on" and "turn off" both switch a device to its other state. Models made with version 1.0.1 or later distinguish between them.
 
-## Training without a Show
+## Training without an Echo Show
 
-To train without connecting a Show, click **Open saved names…** in the trainer and select a saved Home Assistant snapshot. For a Show that you have paired, this will be the `names.json` file in the Show's folder under `state/shows`. The trainer saves the model in `state/manual/work/` and doesn't send it to a Show.
+To train without connecting an Echo Show, click **Open saved terms…** in the trainer and select a saved file. For an Echo Show that you have paired, this will be the `names.json` file in the Echo Show's folder under `state/shows`. The trainer saves the model in `state/manual/work/` and doesn't send it to an Echo Show.
 
 ## Terminal commands
 
 The following commands assume Linux. In Windows PowerShell, use `.\kvit-voice-trainer.cmd` instead of `./kvit-voice-trainer`. On a Mac, use `"/Applications/Kvit Voice Trainer.app/Contents/MacOS/Trainer"`.
 
-To pair and train your Show, close your trainer window and run the command below. Then open **Settings → Trainer** on the Show and type its code in the terminal (or tap **Train again** if it's already paired). Training begins as soon as the names reach the trainer. It will use the room set on the Show.
+To pair and train your Echo Show, close your trainer window and run the command below. Then open **Settings → Trainer** on the Echo Show and type its code in the terminal (or tap **Train again** if it's already paired). Training begins as soon as the terms reach the trainer. It will use the room set on the Echo Show.
 
 ```sh
 ./kvit-voice-trainer --pair
 ```
 
-If you want to have the Show switch only the devices in its room, add `--room-only`. If you want to reduce memory usage, add `--workers 1`. For the full list of options, run `--pair --help`.
+If you want to have the Echo Show switch only the devices in its room, add `--room-only`. If you want to reduce memory usage, add `--workers 1`. For the full list of options, run `--pair --help`.
 
-To provide an update file, run this command and then tap **Check for updates** on the Show. The command will end once the Show has the file.
+To provide an update file, run this command and then tap **Check for updates** on the Echo Show. The command will end once the Echo Show has the file.
 
 ```sh
 ./kvit-voice-trainer --pair --update-file FILE
 ```
 
-To try the training on an invented kitchen, run this command. This only generates 41 practice clips, so don't use this model on your Show. On a Mac, supply the full path to `example.json`, in the app's `Contents/Resources/trainer` folder.
+To try the training on an invented kitchen, run this command. This only generates 41 practice clips, so don't use this model on your Echo Show. On a Mac, supply the full path to `example.json`, in the app's `Contents/Resources/trainer` folder.
 
 ```sh
 ./kvit-voice-trainer --from-snapshot example.json --room kitchen --work trial --scale 0.001 --workers 2 --yes

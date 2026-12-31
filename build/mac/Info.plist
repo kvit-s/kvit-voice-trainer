@@ -11,7 +11,7 @@
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>Pair with your Echo Show, receive Home Assistant names and send the trained voice model to the Show.</string>
+    <string>Pair with your Echo Show, receive Home Assistant terms, and send it the voice model.</string>
     <key>NSBonjourServices</key>
     <array><string>_kvit-trainer._tcp</string></array>
 </dict>
