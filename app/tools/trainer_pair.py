@@ -24,6 +24,11 @@ the trainer's side of both:
 6. the Show, which asks every half minute while the training runs, fetches the
    result, loads it, and says so the next time it asks.
 
+A paired Show also asks for a newer version of its app, and gets it from the Kvit
+blog through this computer or from the file given with `--update-file`
+(`trainer_link/updates.py`). With `--update-file` it stops once a Show has taken
+the version.
+
 It stops once the Show holds what was trained for it, or once a training failed
 and the Show was told; with `--no-train` once the names have arrived, and with
 `--pair-only` once a Show is paired. The trainer's key and certificate and its
@@ -50,6 +55,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from trainer_link import adoption, discovery, identity, pairing, shows
 from trainer_link import training as trained
+from trainer_link import updates as new_versions
 
 SERVICE_TYPE = "_kvit-trainer._tcp.local."
 PORT = 10795
@@ -84,7 +90,7 @@ def paired_any(record: Path) -> bool:
 
 
 @asynccontextmanager
-async def session(arguments, trainings, on_names, on_asked, accept_names=None):
+async def session(arguments, trainings, on_names, on_asked, accept_names=None, updates=None):
     """Listen for pairing and model transfers until the console or window closes."""
     state = arguments.state.expanduser().resolve()
     state.mkdir(parents=True, exist_ok=True)
@@ -97,12 +103,15 @@ async def session(arguments, trainings, on_names, on_asked, accept_names=None):
                                       bridge_name=arguments.name))
     server = pairing.Server(config, me, store)
     listener = shows.Listener(me, store, state / "shows", arguments.host,
-                              arguments.port + 1, on_names, trainings, on_asked, accept_names)
+                              arguments.port + 1, on_names, trainings, on_asked, accept_names,
+                              updates)
     async with AsyncExitStack() as cleanup:
         await server.start()
         cleanup.push_async_callback(server.close)
         await listener.start()
         cleanup.push_async_callback(listener.close)
+        if updates is not None:
+            cleanup.push_async_callback(updates.close)
         announced = False
         if not arguments.no_announce:
             discovery.SERVICE_TYPE = SERVICE_TYPE
@@ -110,6 +119,11 @@ async def session(arguments, trainings, on_names, on_asked, accept_names=None):
             cleanup.push_async_callback(advert.close)
             announced = await advert.start()
         yield store, announced
+
+
+def updates_for(arguments: argparse.Namespace) -> new_versions.Updates:
+    return new_versions.Updates(arguments.state.expanduser().resolve() / "updates",
+                                arguments.update_list)
 
 
 async def run(arguments: argparse.Namespace) -> int:
@@ -138,22 +152,34 @@ async def run(arguments: argparse.Namespace) -> int:
     def accept_names(_device_id):
         return not running
 
-    async with session(arguments, trainings, names_arrived, on_asked, accept_names) as opened:
+    updates = updates_for(arguments)
+    if arguments.update_file:
+        try:
+            updates.open_file(arguments.update_file.expanduser())
+        except new_versions.Wrong as error:
+            print(error, flush=True)
+            return 1
+    async with session(arguments, trainings, names_arrived, on_asked, accept_names,
+                       updates) as opened:
         store, announced = opened
         paired = [show.name for show in store.adopted()]
         print(f"Waiting for a Show on port {arguments.port}"
               + ("" if announced else "; not announced on the network")
               + (f". Paired already: {', '.join(paired)}" if paired else "") + ".", flush=True)
-        return await wait_for_show(arguments, store, trainings, arrived, asked, running)
+        return await wait_for_show(arguments, store, trainings, arrived, asked, running, updates)
 
 
-async def wait_for_show(arguments, store, trainings, arrived, asked, running):
+async def wait_for_show(arguments, store, trainings, arrived, asked, running, updates):
     pairing_task = asyncio.create_task(pair_shows(store, arguments))
     names_task = asyncio.create_task(arrived.get())
     asked_task = asyncio.create_task(asked.get())
+    sent_task = asyncio.create_task(updates.sent.wait())
     try:
         while True:
-            done, _ = await asyncio.wait({pairing_task, names_task, asked_task},
+            waiting = {pairing_task, names_task, asked_task}
+            if arguments.update_file:
+                waiting.add(sent_task)
+            done, _ = await asyncio.wait(waiting,
                                          return_when=asyncio.FIRST_COMPLETED)
             if pairing_task in done:
                 if not pairing_task.result():
@@ -162,6 +188,8 @@ async def wait_for_show(arguments, store, trainings, arrived, asked, running):
                     return 0
                 print("Waiting for the Show to send its Home Assistant names.", flush=True)
                 pairing_task = asyncio.create_task(pair_shows(store, arguments, again=True))
+            if sent_task in done:
+                return 0
             if names_task in done:
                 return 0        # only with --no-train does anything wait for names
             if asked_task in done:
@@ -181,9 +209,9 @@ async def wait_for_show(arguments, store, trainings, arrived, asked, running):
                     return 1
                 asked_task = asyncio.create_task(asked.get())
     finally:
-        for task in (pairing_task, names_task, asked_task, *running):
+        for task in (pairing_task, names_task, asked_task, sent_task, *running):
             task.cancel()
-        await asyncio.gather(pairing_task, names_task, asked_task, *running,
+        await asyncio.gather(pairing_task, names_task, asked_task, sent_task, *running,
                              return_exceptions=True)
 
 
@@ -256,6 +284,10 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--voices", type=Path, help="directory of Piper voice models")
     parser.add_argument("--room-only", action="store_true",
                         help="the Show switches its own room's devices and nothing else")
+    parser.add_argument("--update-file", type=Path,
+                        help="a new version of the Show's app to hand to the Show")
+    parser.add_argument("--update-list", default=new_versions.SITE,
+                        help="where the list of the Show's versions is read from")
     parser.add_argument("--yes", action="store_true",
                         help="train without asking whether the names are right")
     return parser.parse_args(argv)

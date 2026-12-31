@@ -73,6 +73,25 @@ Updating keeps `state`, and uninstalling asks before deleting it. To move from
 the ZIP to the installer, copy your `state` folder there. On a Mac it is under
 `~/Library/Application Support/Kvit Voice Trainer/`.
 
+## Updates for the Show
+
+The Show looks for its own updates on the internet. If your network keeps it
+off the internet, it gets them from this computer. Pair it once, as above, and
+keep the trainer open. On the Show, open **Settings → Device options** and tap
+**Check for updates**. The trainer downloads the version from blog.kvit.app
+and hands it to the Show. It contacts the site only when a paired Show asks.
+
+If the computer has no internet either, click **Open update file…** and pick
+the update you were given. You can also save
+<https://blog.kvit.app/echo-show/latest.json> and the files it names from the
+same address into one folder on another computer, and open `latest.json`.
+
+The Show checks the update and installs it at night, or when you tap
+**Install update** on it. It refuses files that weren't made for it.
+
+In a terminal, `./kvit-voice-trainer --pair --update-file FILE` hands over a
+file and stops when the Show has it.
+
 ## Updating from 1.0.0
 
 A model trained with 1.0.1 tells “turn on” from “turn off”. With a model from

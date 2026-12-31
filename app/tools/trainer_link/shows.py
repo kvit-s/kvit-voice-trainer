@@ -45,6 +45,25 @@ already holds), or, when it has a version the Show does not, with
 followed by the files' bytes, one after another in that order, in bulk frames
 whose offsets count from the start of the first file.
 
+On another connection of its own the Show asks for a newer version of its app,
+saying which version it is, and the trainer answers with the version list, or
+"" when it has none (`updates.py`), and whether a person opened it as a file:
+
+    {"type": "update", "have": 524156}
+    {"type": "update", "list": "<latest.json>", "chosen": false}
+
+A Show that wants none of it closes the connection. Otherwise it asks for a
+version's files, and the trainer answers that it is still fetching them, that it
+can't, or that they follow, one after another in that order, in bulk frames as
+above. The Show checks them against the list and says it has them:
+
+    {"type": "update_files", "files": ["echo-show-524156.apk.1", ...]}
+    {"type": "update_files", "state": "sending", "bytes": 28447778}
+    {"type": "update_files", "state": "kept"}
+
+(or `"fetching"`, or `"failed"` with a reason, in place of `"sending"`). A trainer
+from before 1.1 answers the first message with `names_refused`.
+
 What it keeps, in the folder given for Shows, one folder per Show by its device
 identifier: `names.json`, which `tools/show_settings.py --from-snapshot` and
 `tools/adapt_show.py --from-snapshot` read as they are, and `show.json`, with the
@@ -68,6 +87,7 @@ from pathlib import Path
 from . import identity as ident
 from . import protocol as p
 from . import training as trained
+from . import updates as new_versions
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -95,7 +115,8 @@ class Listener:
                  on_names: Callable[[str, Path], None] | None = None,
                  trainings: dict[str, trained.Training] | None = None,
                  on_asked: Callable[[str, str], None] | None = None,
-                 accept_names: Callable[[str], bool] | None = None) -> None:
+                 accept_names: Callable[[str], bool] | None = None,
+                 updates: new_versions.Updates | None = None) -> None:
         self._me = me
         self._store = store
         self._folder = Path(folder)
@@ -107,6 +128,7 @@ class Listener:
         self._on_asked = on_asked
         self._on_names = on_names
         self._accept_names = accept_names
+        self._updates = updates
         self._server: asyncio.base_events.Server | None = None
 
     async def start(self) -> None:
@@ -183,6 +205,9 @@ class Listener:
         if request.get("type") == "result":
             await self._send_result(writer, show, str(request.get("have", "")), where)
             return
+        if request.get("type") == "update":
+            await self._send_update(reader, writer, show, request.get("have"), where)
+            return
         try:
             if request.get("type") != "names":
                 raise Refused(f"expected names or a result request, got {request.get('type')!r}")
@@ -226,15 +251,60 @@ class Listener:
         writer.write(p.encode_control({"type": "result", "version": result["version"],
                                        "files": result["files"],
                                        "settings": result["settings"]}))
+        await self._send_files(writer, training.payload())
+
+    async def _send_files(self, writer, paths: list[Path],
+                          sent: Callable[[int], None] = lambda done: None) -> None:
+        """The files' bytes, one after another, in bulk frames; `sent` hears how far it is."""
         offset = 0
-        for path in training.payload():
+        for path in paths:
             data = await asyncio.to_thread(path.read_bytes)
             for start in range(0, len(data), CHUNK):
                 chunk = data[start:start + CHUNK]
                 writer.write(p.encode(p.BULK, offset.to_bytes(8, "big") + chunk))
                 offset += len(chunk)
                 await writer.drain()
+                sent(offset)
+
+    async def _send_update(self, reader, writer, show, have: object, where: str) -> None:
+        """The version list, then the files of the version the Show wants, if it wants one."""
+        text, chosen = "", False
+        if self._updates is not None and type(have) is int:
+            text, chosen = await self._updates.offer(have)
+        writer.write(p.encode_control({"type": "update", "list": text, "chosen": chosen}))
         await writer.drain()
+        try:
+            frame_type, payload = await asyncio.wait_for(p.read_frame(reader), FRAME_TIMEOUT_S)
+        except (OSError, asyncio.IncompleteReadError, TimeoutError):
+            return      # it wants none of it
+        request = p.parse_control(payload) if frame_type == p.CONTROL else {}
+        if request.get("type") != "update_files" or self._updates is None:
+            raise p.FrameError(f"expected a request for files, got {request.get('type')!r}")
+        answer = {"type": "update_files"}
+        try:
+            paths = await self._updates.files(request.get("files"))
+        except new_versions.Wrong as error:
+            _LOGGER.warning("no update for %s (%s): %s", show.name, where, error)
+            writer.write(p.encode_control({**answer, "state": "failed", "reason": str(error)}))
+            await writer.drain()
+            return
+        if paths is None:
+            writer.write(p.encode_control({**answer, "state": "fetching"}))
+            await writer.drain()
+            return
+        total = sum(path.stat().st_size for path in paths)
+        _LOGGER.info("sending an update of %d bytes to %s (%s), which has version %s",
+                     total, show.name, where, have)
+        writer.write(p.encode_control({**answer, "state": "sending", "bytes": total}))
+        kept = False
+        try:
+            await self._send_files(writer, paths,
+                                   lambda done: self._updates.sending(done, total))
+            frame_type, payload = await asyncio.wait_for(p.read_frame(reader), FRAME_TIMEOUT_S)
+            kept = frame_type == p.CONTROL and p.parse_control(payload) == {
+                **answer, "state": "kept"}
+        finally:
+            self._updates.ended(kept)
 
     def keep(self, show, room: str, snapshot: dict) -> Path:
         """Write the names and the room under the Show's own folder; returns the folder."""

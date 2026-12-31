@@ -15,6 +15,7 @@ from tkinter import filedialog, font, messagebox, ttk
 import show_settings
 import trainer_pair
 from trainer_link import pairing, shows, training
+from trainer_link import updates as new_versions
 
 # A package has the icon beside this file; the repository has it with the installer.
 ICONS = (Path(__file__).with_name("trainer.ico"),
@@ -101,6 +102,8 @@ class Window:
         self.root, self.options = root, options
         self.store = self.device = self.job = self.task = self.listener = None
         self.trainings = {}
+        self.updates = trainer_pair.updates_for(options)
+        self.opening = None
         self.closed = False
         self.page = ""
         self.connection = "Starting the trainer…"
@@ -256,9 +259,48 @@ class Window:
         self.waiting = None
         self.status = self.label(self.body, self.connection, 10, "muted", wraplength=self.wrap)
         self.status.pack(anchor="w")
+        self.update_panel()
         self.actions("Pair Show", self.pair, "Open saved names…", self.open_file)
         self.primary.state(["disabled"])
         self.root.bind("<Return>", lambda _: self.pair())
+
+    def update_panel(self):
+        """New versions of the Show's app, which a paired Show can get from this computer."""
+        panel = self.frame(self.body, "panel")
+        panel.pack(fill="x", pady=(22, 0))
+        self.update_button = ttk.Button(panel, text="Open update file…", command=self.open_update)
+        self.update_button.pack(side="right", padx=(12, 14), pady=14)
+        words = self.frame(panel, "panel")
+        words.pack(side="left", fill="both", expand=True, padx=(16, 0), pady=12)
+        self.label(words, "Show updates", bold=True).pack(anchor="w")
+        width = self.wrap - self.update_button.winfo_reqwidth() - 42
+        self.update_line = self.label(words, "", 10, "muted", wraplength=width, height=2)
+        self.update_line.configure(anchor="nw")
+        self.update_line.pack(anchor="w", pady=(3, 0))
+        self.refresh_updates()
+
+    def refresh_updates(self):
+        self.update_line.configure(text=self.updates.line)
+        self.paint(self.update_line, fg=self.updates.role)
+
+    def open_update(self):
+        path = filedialog.askopenfilename(
+            title="Open an update for the Show",
+            filetypes=[("Echo Show update", "*.zip latest.json"), ("All files", "*")])
+        if path and not self.opening:
+            self.update_button.state(["disabled"])
+            self.opening = asyncio.create_task(self.read_update(Path(path)))
+
+    async def read_update(self, path):
+        try:
+            await asyncio.to_thread(self.updates.open_file, path)
+        except new_versions.Wrong as error:
+            self.updates.line, self.updates.role = str(error), "error"
+        finally:
+            self.opening = None
+            if self.page == "connect":
+                self.update_button.state(["!disabled"])
+                self.refresh_updates()
 
     def say(self, text, color):
         self.status.configure(text=text)
@@ -266,13 +308,16 @@ class Window:
 
     async def listen(self):
         async with trainer_pair.session(self.options, self.trainings, self.names_received,
-                                        self.asked, self.accept_names) as (store, announced):
+                                        self.asked, self.accept_names,
+                                        self.updates) as (store, announced):
             self.store = store
             self.connection = ("Waiting for your Show…" if announced or self.options.no_announce
                                else "Network discovery failed. Check your connection and reopen the trainer.")
             while True:
-                if self.page == "connect" and not self.task:
-                    self.refresh_connections()
+                if self.page == "connect":
+                    self.refresh_updates()
+                    if not self.task:
+                        self.refresh_connections()
                 await asyncio.sleep(0.4)
 
     def refresh_connections(self):
@@ -496,7 +541,7 @@ class Window:
                     self.count.configure(text=f"{step}    ·    {minutes}:{seconds:02d} elapsed")
                 await asyncio.sleep(0.035)
         finally:
-            tasks = [t for t in (self.task, self.listener) if t]
+            tasks = [t for t in (self.task, self.listener, self.opening) if t]
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
