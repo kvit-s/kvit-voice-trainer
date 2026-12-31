@@ -1,35 +1,26 @@
 # Kvit Voice Trainer
 
-The trainer teaches a converted Echo Show 8 to recognise commands using your
-Home Assistant device and list names. Your computer makes the practice speech
-with six voices and trains the model. Once the Show has the model, it
-recognises commands on its own. You can close the trainer.
+Kvit Voice Trainer teaches your converted Echo Show 8 the names of the devices and lists in your Home Assistant. It runs on your computer, creates practice speech with six different voices and trains a small model on it. When it's done, your Echo Show can recognise the commands on its own, and you can close the trainer.
 
-Allow at least 8 GB of memory and about 7 GB of free disk space for the
-first Show. Each additional Show needs room for its own practice speech and
-model. The trainer includes Python and the speech software.
+You need a Windows, Mac or Linux computer with at least 8 GB of memory and about 7 GB of free disk space. A second Show requires more space for its own practice speech and model. You don't need to install Python or any speech software, since the trainer includes them.
 
-## Opening the trainer
+## Installing the trainer
 
-Choose the package for your computer on the
-[latest release page](https://github.com/kvit-s/kvit-voice-trainer/releases/latest).
-Use the named package below. GitHub's source archives omit Python, the
-speech software and voices.
+Download the file for your computer from the [latest release](https://github.com/kvit-s/kvit-voice-trainer/releases/latest). The two "Source code" files on that page don't include Python, the voices or the speech software, so they don't run by themselves.
 
-- **Windows on Intel or AMD** — Run `Kvit-Voice-Trainer-setup.exe` and open
-  Kvit Voice Trainer from the Start menu. Windows warns that the publisher is
-  unknown. Choose **More info → Run anyway**. The installer doesn't need an
-  administrator. To use the trainer without installing it, extract
-  `kvit-voice-trainer.zip` to a folder you can write to and double-click
-  `kvit-voice-trainer.cmd`.
-- **Apple silicon, macOS 14 or later** — Open
-  `Kvit-Voice-Trainer-macos-arm64.dmg`, drag Kvit Voice Trainer to
-  Applications and open it there.
-- **Linux on Intel or AMD** — Use a 64-bit desktop with glibc 2.28 or later,
-  the standard C++ runtime and an X11 or XWayland display. Open a terminal
-  in the download folder and run the Linux commands below.
+### Windows 10 or later, on Intel or AMD
 
-For Linux, run
+Run `Kvit-Voice-Trainer-setup.exe`. If Windows complains that the publisher is unknown, select **More info → Run anyway**. You don't need to be an administrator. You can now open Kvit Voice Trainer from the Start menu.
+
+To use the trainer without installing it, extract `kvit-voice-trainer.zip` to a folder you can write to. Double-click `kvit-voice-trainer.cmd` to launch it.
+
+### Mac with Apple silicon, macOS 14 or later
+
+Open the `Kvit-Voice-Trainer-macos-arm64.dmg` file, drag Kvit Voice Trainer to Applications and open it from there.
+
+### Linux on Intel or AMD
+
+You need a 64-bit desktop with glibc 2.28 or later and the standard C++ runtime. An X11 or XWayland display is also required. In the download folder, run:
 
 ```sh
 tar -xzf kvit-voice-trainer-linux-x86_64.tar.gz
@@ -37,102 +28,89 @@ cd kvit-voice-trainer-linux-x86_64
 ./kvit-voice-trainer
 ```
 
-## Training with the Show
+## Preparing Home Assistant
 
-1. Connect your computer and Show to the same home network. Open the trainer.
-   The first time, Windows asks whether networks may access **Python** or
-   **pythonw.exe**, which runs the trainer. Click **Allow**, or the Show can't
-   reach the trainer. On a Mac, allow local network access.
-2. On the Show, open **Settings → Trainer**. If this is the first time,
-   keep the page open, enter the ten characters in the trainer and click
-   **Pair Show**. If the Show is already paired, tap **Train again** on it.
-3. The Show sends its Home Assistant names to your computer. Its Home
-   Assistant token stays on the Show. Select the room and check the names.
-   The room determines what “turn on the light” means. Check **Only control
-   devices in this room** to restrict switching to that room.
-4. Click **Start training**. Keep the window open while the computer works.
-   A full run may take over an hour. The Show checks for the model, downloads
-   it and restarts. The trainer shows **Your Show is ready** when the Show
-   confirms the version.
+- Sign the Show in to Home Assistant using an administrator account. Home Assistant only shows the list of exposed devices to administrators.
+- Go to Home Assistant's voice assistant settings, and expose the devices you want to control to Assist. The Show can switch lights, switches, fans and on/off helpers.
+- If you want to add items to your to-do lists by voice, expose them as well.
+- Put your devices in rooms (called areas in Home Assistant). At least one area is required.
 
-If the trainer can't find the Show, check that both are on the same network,
-that the Show is signed into Home Assistant and that the computer allows
-local discovery and incoming connections to the trainer on TCP ports 10795
-and 10796. If you didn't click **Allow** on Windows, open **Windows Security →
-Firewall & network protection → Allow an app through firewall**, click
-**Change settings**, tick both boxes beside each **python** or **pythonw.exe**
-entry and click **OK**. This needs an administrator. If you change device or
-list names, tap **Train again**.
+## Training your Show
 
-Keep the `state` folder private and keep it when updating the trainer. It
-holds the computer's pairing identity and a folder for each Show with its
-names, practice speech and model. On Windows and Linux it sits beside the
-launcher. The Windows installer puts both in
-`%LOCALAPPDATA%\Programs\Kvit Voice Trainer` unless you choose another folder.
-Updating keeps `state`, and uninstalling asks before deleting it. To move from
-the ZIP to the installer, copy your `state` folder there. On a Mac it is under
-`~/Library/Application Support/Kvit Voice Trainer/`.
+As soon as you pair the Show, it sends your Home Assistant rooms and devices, the current states of the exposed devices and the items on the exposed lists to the trainer. The trainer stores all of this on your computer. The Home Assistant access token remains on the Show and is never sent to the trainer.
 
-## Updates for the Show
+1. Connect the computer and the Show to the same home network, and open the trainer. If Windows asks if you want to allow networks to access **Python** or **pythonw.exe**, click **Allow**. That's the program running the trainer, which the Show can't reach if you don't. On a Mac, allow access to the local network.
+2. Open **Settings → Trainer** on the Show. The first time, the Show will display a code of ten characters. Keep that page open, type the code in the trainer and click **Pair Show**. If the Show is already paired, tap **Train again** on it.
+3. In the trainer, select the room the Show is in (so it knows which light you are referring to by "turn on the light") and check the names. To switch only devices in this room, tick **Only control devices in this room**.
+4. Click **Start training**. This can take over an hour. Your Show then downloads the model and restarts its app. Keep the trainer open until you see **Your Show is ready**.
 
-The Show looks for its own updates on the internet. If your network keeps it
-off the internet, it gets them from this computer. Pair it once, as above, and
-keep the trainer open. On the Show, open **Settings → Device options** and tap
-**Check for updates**. The trainer downloads the version from blog.kvit.app
-and hands it to the Show. It contacts the site only when a paired Show asks.
+If you add or rename a device or a list later, open the trainer, tap **Train again** on the Show, and repeat steps 3 and 4.
 
-If the computer has no internet either, click **Open update file…** and pick
-the update you were given. You can also save
-<https://blog.kvit.app/echo-show/latest.json> and the files it names from the
-same address into one folder on another computer, and open `latest.json`.
+## Connection problems
 
-The Show checks the update and installs it at night, or when you tap
-**Install update** on it. It refuses files that weren't made for it.
+- Make sure the computer and Show are on the same network and that the Show is signed in to Home Assistant.
+- If you didn't click **Allow** on Windows, go to **Windows Security → Firewall & network protection → Allow an app through firewall** and click the **Change settings** button. Check both boxes for **python** and **pythonw.exe** and click **OK**. If you have other Python programs, **Details** will tell you which are in the trainer's folder. You need to be an administrator to do this.
+- If you are using another firewall, allow the trainer to accept connections on TCP ports 10795 and 10796 and allow local network discovery.
 
-In a terminal, `./kvit-voice-trainer --pair --update-file FILE` hands over a
-file and stops when the Show has it.
+## Updating the Show without internet
 
-## Updating from 1.0.0
+The Show normally downloads its own updates. If your network prevents the Show from accessing the internet, it can get them from the trainer once the two are paired. This requires at least version 1.1 of the trainer and at least version 524571 of the Show's software.
 
-A model trained with 1.0.1 tells “turn on” from “turn off”. With a model from
-1.0.0, both switch a device to its other state. Install the new version over
-the old one, open it, and on the Show open **Settings → Trainer** and tap
-**Train again**. The Show stays paired. On Linux, or with the Windows ZIP, move
-the `state` folder from the old folder into the new one first.
+1. Open the trainer and leave it open. If the computer has internet access, proceed to step 2. Otherwise click **Open update file…** and choose the update file you were given.
+2. On the Show, open **Settings → Device options** and tap **Check for updates**. If you didn't open a file, the trainer now downloads the update from blog.kvit.app. It only contacts that site when a paired Show asks.
+3. The Show checks the update and installs it during the night. To install the update immediately, tap **Install update**. The Show will reject update files that are not designed for it.
 
-## Saved names and terminal commands
+If you don't have an update file, you can download one on a different computer. Save <https://blog.kvit.app/echo-show/latest.json> and the other files it mentions (which are also available from the same address) to a single folder. Then open `latest.json` with **Open update file…**.
 
-Choose **Open saved names** to train from a Home Assistant snapshot without
-connecting to a Show. The trainer saves the result in `state/manual/work/`.
-It doesn't send that result to a Show.
+## Updating the trainer
 
-In the commands below, use `.\kvit-voice-trainer.cmd` in Windows PowerShell
-in place of `./kvit-voice-trainer`. On Mac, use
-`"/Applications/Kvit Voice Trainer.app/Contents/MacOS/Trainer"` in its place.
-The Mac example is in the app's `Contents/Resources/trainer/example.json`.
-Run `./kvit-voice-trainer --pair` to pair
-in the terminal. Training starts automatically when the names arrive, using
-the room from the Show. Add `--room-only` to restrict switching or
-`--workers 1` to reduce memory use. Use `--pair --help` for other options.
+If you installed the trainer on Windows or a Mac, install the new version over the old one. Your paired Shows and their models are kept because the trainer stores them in a folder called `state`.
 
-For a small offline example, use the invented kitchen in `example.json`.
-The example uses 41 practice clips. Keep this model off your Show.
+If you're using Linux or the ZIP version on Windows, extract the new version and move the `state` folder from the old folder to the new one before launching the trainer. If you're switching from the ZIP to the installer, untick the checkbox on the last page of the installer that starts the trainer. Then copy the `state` folder to the new installation folder and open the trainer.
+
+| Computer | Where `state` is |
+|---|---|
+| Windows, installed | `%LOCALAPPDATA%\Programs\Kvit Voice Trainer`, unless you chose another folder |
+| Windows, from the ZIP | beside `kvit-voice-trainer.cmd` |
+| Mac | `~/Library/Application Support/Kvit Voice Trainer/` |
+| Linux | beside `kvit-voice-trainer` |
+
+You should keep this folder private. It contains the key that identifies your computer to the Show and what each Show sent you, with its practice speech and model. The Windows uninstaller will ask before it deletes this folder.
+
+If you trained your Show with version 1.0.0, tap **Train again** on it. A 1.0.0 model will make "turn on" and "turn off" both switch a device to its other state. Models made with version 1.0.1 or later distinguish between them.
+
+## Training without a Show
+
+To train without connecting a Show, click **Open saved names…** in the trainer and select a saved Home Assistant snapshot. For a Show that you have paired, this will be the `names.json` file in the Show's folder under `state/shows`. The trainer saves the model in `state/manual/work/` and doesn't send it to a Show.
+
+## Terminal commands
+
+The following commands assume Linux. In Windows PowerShell, use `.\kvit-voice-trainer.cmd` instead of `./kvit-voice-trainer`. On a Mac, use `"/Applications/Kvit Voice Trainer.app/Contents/MacOS/Trainer"`.
+
+To pair and train your Show, close your trainer window and run the command below. Then open **Settings → Trainer** on the Show and type its code in the terminal (or tap **Train again** if it's already paired). Training begins as soon as the names reach the trainer. It will use the room set on the Show.
+
+```sh
+./kvit-voice-trainer --pair
+```
+
+If you want to have the Show switch only the devices in its room, add `--room-only`. If you want to reduce memory usage, add `--workers 1`. For the full list of options, run `--pair --help`.
+
+To provide an update file, run this command and then tap **Check for updates** on the Show. The command will end once the Show has the file.
+
+```sh
+./kvit-voice-trainer --pair --update-file FILE
+```
+
+To try the training on an invented kitchen, run this command. This only generates 41 practice clips, so don't use this model on your Show. On a Mac, supply the full path to `example.json`, in the app's `Contents/Resources/trainer` folder.
 
 ```sh
 ./kvit-voice-trainer --from-snapshot example.json --room kitchen --work trial --scale 0.001 --workers 2 --yes
 ```
 
-To read Home Assistant directly, save a long-lived access token from your
-profile in a private text file outside the package. Substitute your home
-address, file and room in this command.
+To read the names straight from Home Assistant, create a long-lived access token in the profile of an administrator. Store it in a private text file, outside the trainer's folder. Substitute your address, file and room in this command. If your Home Assistant has an `https` address, use it instead of the `http` address, because an `http` address sends the token over your network unencrypted.
 
 ```sh
 ./kvit-voice-trainer --url http://homeassistant.local:8123 --token-file "$HOME/ha-token.txt" --room kitchen
 ```
 
-For direct training, run the same command again to resume. Add `--fresh`
-after changing names or rooms. The trainer writes `selector.onnx`,
-`labels.tsv`, `space.json` and `keywords.txt` in `work/model/` and settings
-in `work/settings.conf`. Use `--work` to choose a different folder. The
-optional `--show` command needs a Show set up for debugging and a separate
-installation of Android Debug Bridge.
+If this training stops, rerun the same command and it will resume. If you changed names or rooms, run the command with `--fresh` added. The model is saved in `work/model/` and its settings in `work/settings.conf`. Use `--work` to save to another folder. Keep the `work` folder private too, since it contains what the trainer has read from Home Assistant.

@@ -38,6 +38,11 @@ HOUSEHOLD = json.loads(_HOUSEHOLD_FILE.read_text()) if _HOUSEHOLD_FILE.exists() 
 DEVICES = HOUSEHOLD.get("devices", ["desk lamp", "reading lamp", "hall light", "light", "fan"])
 STATES = ["on", "off", "up", "down"]
 LISTS = HOUSEHOLD.get("lists", ["shopping", "errands", "supplies"])
+# A home with no to-do list still needs list names to train on: the network
+# can't have an output with nothing to choose from. With these, the Show takes
+# "add milk to the shopping list" for what it is, and since its settings name
+# no list, it answers that it doesn't know the shopping list.
+STAND_IN_LISTS = ["shopping", "grocery", "to do"]
 WHICH = ["time", "day", "date"]
 WHEN = ["now", "today", "tonight", "tomorrow", "this morning",
         "this afternoon", "this evening", "tomorrow morning",
@@ -137,7 +142,7 @@ def use_names(path: Path) -> dict[str, list[str]]:
     global _DEVICE
     names = json.loads(Path(path).read_text())
     DEVICES[:] = list(dict.fromkeys(names.get("devices") or []))
-    LISTS[:] = list(dict.fromkeys(names.get("lists") or []))
+    LISTS[:] = list(dict.fromkeys(names.get("lists") or STAND_IN_LISTS))
     _DEVICE = "|".join(sorted((re.escape(d) for d in DEVICES), key=len, reverse=True))
     return names
 
