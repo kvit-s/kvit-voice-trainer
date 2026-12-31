@@ -33,6 +33,8 @@ import sys
 import time
 from pathlib import Path
 
+from . import reports as problem
+
 _LOGGER = logging.getLogger(__name__)
 
 FILES = ("selector.onnx", "labels.tsv", "keywords.txt")
@@ -182,6 +184,7 @@ def echo(line: str) -> None:
     A Windows console writes in its own code page, which has no ✅, and PyTorch's
     exporter prints one.
     """
+    problem.note(line)
     try:
         print(line, flush=True)
     except UnicodeEncodeError:

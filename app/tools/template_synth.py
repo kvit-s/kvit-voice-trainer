@@ -42,6 +42,7 @@ from template_labels import (
     DEVICES,
     HOUSEHOLD,
     LISTS,
+    SCENES,
     TEMPLATES,
     TIMER_NAMES,
     WHEN,
@@ -83,6 +84,13 @@ PHRASINGS = {
     "switch": ["switch {state} {the}{device}", "turn {state} {the}{device}",
                "turn {the}{device} {state}", "switch {the}{device} {state}",
                "{device} {state}"],
+    # A scene or a script. "Off" is taught so that the Show can hear it and
+    # refuse, rather than start the scene.
+    "scene": {"on": ["turn on {the}{scene}", "switch on {the}{scene}", "turn {scene} on"],
+              "off": ["turn off {the}{scene}", "switch off {the}{scene}", "turn {scene} off",
+                      "stop {the}{scene}"],
+              "start": ["activate {the}{scene}", "start {the}{scene}", "run {the}{scene}"],
+              "name": ["{scene}"]},
     "timer_set": ["set timer to {duration}", "set a timer for {duration}",
                   "set timer for {duration}", "set {name} timer to {duration}",
                   "set the {name} timer for {duration}", "set a {duration} timer",
@@ -181,6 +189,24 @@ def duration(rng: random.Random, number: str, unit: str) -> str:
     return f"{spoken} {unit_word}"
 
 
+def scene_utterance(rng: random.Random) -> tuple[str, dict]:
+    """One sentence about a scene or a script, as a switch command.
+
+    "On" and "off" are said about as often, so that the state output is not
+    taught that a switch command is mostly "on".
+    """
+    scene = rng.choice(SCENES)
+    kind = rng.choices(["on", "off", "start", "name"], [35, 30, 28, 7])[0]
+    # Only a name of several words is a command by itself: "good night".
+    if kind == "name" and len(scene.split()) == 1:
+        kind = "start"
+    said = scene
+    if kind != "name" and rng.random() < 0.15 and scene.split()[-1] not in ("scene", "script"):
+        said += " scene"
+    return (rng.choice(PHRASINGS["scene"][kind]).format(the=rng.choice(["the ", ""]), scene=said),
+            {"state": "off" if kind == "off" else "on", "device": scene})
+
+
 def utterance(rng: random.Random, template: str, pool: list[str]) -> tuple[str, dict]:
     """One sentence and its labels for a template."""
     the = rng.choice(["the ", ""])
@@ -189,7 +215,7 @@ def utterance(rng: random.Random, template: str, pool: list[str]) -> tuple[str, 
         if ROOM_WORD_SHARE and room and rng.random() < ROOM_WORD_SHARE:
             device = rng.choice(room)
         else:
-            device = rng.choice(DEVICES)
+            device = rng.choice([name for name in DEVICES if name not in SCENES] or DEVICES)
         state = rng.choice(["on", "off"])
         if device in ROOM_WORDS and rng.random() < 0.5:
             phrase = "{device} {state}"
@@ -265,7 +291,7 @@ def utterance(rng: random.Random, template: str, pool: list[str]) -> tuple[str, 
         text = rng.choice(PHRASINGS["bug"]).format(description=rng.choice(BUG_TEXT))
         return text, {"description": ""}
     if template == "none":
-        return rng.choice(NOT_COMMANDS), {}
+        return rng.choice([said for said in NOT_COMMANDS if said not in SCENES]), {}
     return rng.choice(PHRASINGS[template]), {}
 
 
@@ -444,6 +470,9 @@ def main() -> int:
                         help="only list additions, with every item of the household "
                              "vocabulary equally often, said singular or plural: the "
                              "training set for choosing the item itself")
+    parser.add_argument("--scenes-only", action="store_true",
+                        help="only commands that start the scenes and scripts in --names. A set "
+                             "of its own, so that the other commands keep all their practice")
     arguments = parser.parse_args()
 
     rng = random.Random(arguments.seed)
@@ -463,6 +492,8 @@ def main() -> int:
     COMMON["duration"] = frequent(labelled, "timer_set", duration_of) or DEFAULT_DURATIONS
     COMMON["item"] = ([] if arguments.list_only
                       else household_items or frequent(labelled, "list_add", "item"))
+    if arguments.scenes_only and not SCENES:
+        raise SystemExit("--names has no scenes or scripts")
     voices = []
     for path in sorted(arguments.voices.glob("*.onnx")):
         speakers = json.loads(path.with_suffix(".onnx.json").read_text()).get("num_speakers", 1)
@@ -491,7 +522,8 @@ def main() -> int:
         print(f"{len(vocabulary)} items outside the vocabulary")
     jobs = []
     for index in range(arguments.count):
-        template = "list_add" if arguments.list_only else rng.choices(names, weights)[0]
+        template = ("switch" if arguments.scenes_only else "list_add" if arguments.list_only
+                    else rng.choices(names, weights)[0])
         voice, speakers = rng.choice(voices)
         # The multi-speaker voices hold most of the speakers, so they are
         # drawn in proportion to how many they hold, up to a cap.
@@ -499,7 +531,9 @@ def main() -> int:
             voice, speakers = max(voices, key=lambda v: v[1]) if rng.random() < 0.5 \
                 else rng.choice([v for v in voices if v[1] > 1])
         speaker = rng.randrange(speakers) if speakers > 1 else None
-        if arguments.list_only:
+        if arguments.scenes_only:
+            text, slots = scene_utterance(rng)
+        elif arguments.list_only:
             item = vocabulary[index % len(vocabulary)]
             if not arguments.outside and len(item.split()) <= 2 and rng.random() < 0.5:
                 item = plural(item)

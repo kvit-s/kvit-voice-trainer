@@ -29,6 +29,9 @@ blog through this computer or from the file given with `--update-file`
 (`trainer_link/updates.py`). With `--update-file` it stops once a Show has taken
 the version.
 
+With `--problem-report FILE` it waits for each paired Show to say what it knows about
+itself, writes that to the file with its own log, and stops (`trainer_link/reports.py`).
+
 It stops once the Show holds what was trained for it, or once a training failed
 and the Show was told; with `--no-train` once the names have arrived, and with
 `--pair-only` once a Show is paired. The trainer's key and certificate and its
@@ -54,6 +57,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from trainer_link import adoption, discovery, identity, pairing, shows
+from trainer_link import reports as problem
 from trainer_link import training as trained
 from trainer_link import updates as new_versions
 
@@ -90,7 +94,8 @@ def paired_any(record: Path) -> bool:
 
 
 @asynccontextmanager
-async def session(arguments, trainings, on_names, on_asked, accept_names=None, updates=None):
+async def session(arguments, trainings, on_names, on_asked, accept_names=None, updates=None,
+                  reports=None):
     """Listen for pairing and model transfers until the console or window closes."""
     state = arguments.state.expanduser().resolve()
     state.mkdir(parents=True, exist_ok=True)
@@ -104,7 +109,7 @@ async def session(arguments, trainings, on_names, on_asked, accept_names=None, u
     server = pairing.Server(config, me, store)
     listener = shows.Listener(me, store, state / "shows", arguments.host,
                               arguments.port + 1, on_names, trainings, on_asked, accept_names,
-                              updates)
+                              updates, reports)
     async with AsyncExitStack() as cleanup:
         await server.start()
         cleanup.push_async_callback(server.close)
@@ -124,6 +129,36 @@ async def session(arguments, trainings, on_names, on_asked, accept_names=None, u
 def updates_for(arguments: argparse.Namespace) -> new_versions.Updates:
     return new_versions.Updates(arguments.state.expanduser().resolve() / "updates",
                                 arguments.update_list)
+
+
+def reports_here() -> problem.Reports:
+    """Problem reports from this copy of the trainer, which keeps its log for one from now on."""
+    everything = logging.getLogger()
+    everything.setLevel(logging.INFO)
+    everything.addHandler(problem.Keeper(logging.INFO))
+    try:
+        revision = (Path(__file__).resolve().parents[1] / "REVISION").read_text().strip()
+    except OSError:
+        revision = "from the repository"
+    return problem.Reports(revision)
+
+
+async def save_report(arguments, store, trainings, reports) -> int:
+    """`--problem-report`: ask the paired Shows, and wait for them."""
+    shown = ""
+    try:
+        reports.start(arguments.problem_report.expanduser(), store.adopted(), trainings)
+    except OSError as error:
+        print(f"Can't write the report: {error}", flush=True)
+        return 1
+    while True:
+        reports.tick()
+        if reports.line != shown:
+            shown = reports.line
+            print(shown, flush=True)
+        if not reports.open:
+            return 1 if reports.role == "error" else 0
+        await asyncio.sleep(0.2)
 
 
 async def run(arguments: argparse.Namespace) -> int:
@@ -152,7 +187,7 @@ async def run(arguments: argparse.Namespace) -> int:
     def accept_names(_device_id):
         return not running
 
-    updates = updates_for(arguments)
+    updates, reports = updates_for(arguments), reports_here()
     if arguments.update_file:
         try:
             updates.open_file(arguments.update_file.expanduser())
@@ -160,8 +195,13 @@ async def run(arguments: argparse.Namespace) -> int:
             print(error, flush=True)
             return 1
     async with session(arguments, trainings, names_arrived, on_asked, accept_names,
-                       updates) as opened:
+                       updates, reports) as opened:
         store, announced = opened
+        if arguments.problem_report:
+            if store.adopted():
+                return await save_report(arguments, store, trainings, reports)
+            print("No Echo Show is paired with this trainer.", flush=True)
+            return 1
         paired = [show.name for show in store.adopted()]
         print(f"Waiting for the Echo Show on port {arguments.port}."
               + ("" if announced else " Can't search the network.")
@@ -287,6 +327,9 @@ def parse_args(argv=None) -> argparse.Namespace:
                         help="a new version of the Show's app to hand to the Show")
     parser.add_argument("--update-list", default=new_versions.SITE,
                         help="where the list of the Show's versions is read from")
+    parser.add_argument("--problem-report", type=Path, metavar="FILE",
+                        help="write what paired Shows and this trainer know about themselves to"
+                             " FILE, and stop")
     parser.add_argument("--yes", action="store_true",
                         help="train without asking whether the names are right")
     return parser.parse_args(argv)

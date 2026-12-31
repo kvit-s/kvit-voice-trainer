@@ -118,6 +118,7 @@ class Window:
         self.store = self.device = self.job = self.task = self.listener = None
         self.trainings = {}
         self.updates = trainer_pair.updates_for(options)
+        self.reports = trainer_pair.reports_here()
         self.opening = self.question = None
         self.closed = False
         self.page = ""
@@ -276,24 +277,67 @@ class Window:
         self.status = self.label(self.body, self.connection, 10, "muted", wraplength=self.wrap)
         self.status.pack(anchor="w")
         self.update_panel()
+        self.report_panel()
         self.actions("Pair", self.pair, "Open saved terms…", self.open_file)
         self.primary.state(["disabled"])
         self.root.bind("<Return>", lambda _: self.pair())
 
     def update_panel(self):
         """New versions of the Echo Show's app, which a paired one can get from this computer."""
+        _, self.update_button, self.update_line = self.panel(
+            "Echo Show updates", "Open update file…", self.open_update, 22)
+        self.refresh_updates()
+
+    def panel(self, title, button, command, above):
+        """A box with a title, a line that says how it stands, and a button beside them."""
         panel = self.frame(self.body, "panel")
-        panel.pack(fill="x", pady=(22, 0))
-        self.update_button = ttk.Button(panel, text="Open update file…", command=self.open_update)
-        self.update_button.pack(side="right", padx=(12, 14), pady=14)
+        panel.pack(fill="x", pady=(above, 0))
+        button = ttk.Button(panel, text=button, command=command)
+        button.pack(side="right", padx=(12, 14), pady=14)
         words = self.frame(panel, "panel")
         words.pack(side="left", fill="both", expand=True, padx=(16, 0), pady=12)
-        self.label(words, "Echo Show updates", bold=True).pack(anchor="w")
-        width = self.wrap - self.update_button.winfo_reqwidth() - 42
-        self.update_line = self.label(words, "", 10, "muted", wraplength=width, height=2)
-        self.update_line.configure(anchor="nw")
-        self.update_line.pack(anchor="w", pady=(3, 0))
-        self.refresh_updates()
+        self.label(words, title, bold=True).pack(anchor="w")
+        width = self.wrap - button.winfo_reqwidth() - 42
+        line = self.label(words, "", 10, "muted", wraplength=width, height=2)
+        line.configure(anchor="nw")
+        line.pack(anchor="w", pady=(3, 0))
+        return panel, button, line
+
+    def report_panel(self):
+        """A file about a paired Echo Show for whoever helps with it; nothing to ask without one."""
+        self.report_box, self.report_button, self.report_line = self.panel(
+            "Problem report", "Save problem report…", self.save_report, 10)
+        self.refresh_report()
+
+    def refresh_report(self):
+        paired = bool(self.store and self.store.adopted())
+        if paired != bool(self.report_box.winfo_manager()):
+            if paired:
+                self.report_box.pack(after=self.update_line.master.master, fill="x", pady=(10, 0))
+            else:
+                self.report_box.pack_forget()
+        self.report_button.configure(
+            text="Cancel" if self.reports.open else "Save problem report…")
+        self.report_line.configure(text=self.reports.line or "For help with an Echo Show")
+        self.paint(self.report_line, fg=self.reports.role)
+
+    def save_report(self):
+        if self.reports.open:
+            self.reports.cancel()
+        else:
+            path = filedialog.asksaveasfilename(
+                title="Save problem report", defaultextension=".txt",
+                initialfile=f"echo-show-report-{time.strftime('%Y-%m-%d')}.txt",
+                filetypes=[("Text file", "*.txt")])
+            if not path:
+                return
+            try:
+                self.reports.start(Path(path), self.store.adopted(), self.trainings)
+            except OSError as error:
+                _LOGGER.warning("the problem report could not be written: %s", error)
+                self.reports.line = "Couldn't save the report. Select another folder."
+                self.reports.role = "error"
+        self.refresh_report()
 
     def refresh_updates(self):
         self.update_line.configure(text=self.updates.line)
@@ -325,14 +369,16 @@ class Window:
     async def listen(self):
         async with trainer_pair.session(self.options, self.trainings, self.names_received,
                                         self.asked, self.accept_names,
-                                        self.updates) as (store, announced):
+                                        self.updates, self.reports) as (store, announced):
             self.store = store
             self.connection = ("Waiting for your Echo Show…" if announced or self.options.no_announce
                                else "Can't search the network. Check the connection, "
                                "then open the trainer again.")
             while True:
+                self.reports.tick()
                 if self.page == "connect":
                     self.refresh_updates()
+                    self.refresh_report()
                     if not self.task:
                         self.refresh_connections()
                 await asyncio.sleep(0.4)
@@ -457,7 +503,7 @@ class Window:
         self.summary = self.label(self.body, "", 10, "accent", True)
         self.summary.pack(anchor="w")
         self.names = self.paint(
-            tk.Text(self.body, height=4, width=1, wrap="word", font=(self.family, 10), bd=0,
+            tk.Text(self.body, height=5, width=1, wrap="word", font=(self.family, 10), bd=0,
                     padx=12, pady=10, highlightthickness=0), bg="panel", fg="ink")
         self.names.pack(fill="x", pady=(6, 8))
         self.preview()
@@ -471,10 +517,16 @@ class Window:
         room = self.areas[self.room.current()]
         devices, _ = show_settings.devices_for(self.house, room, self.local.get())
         lists = show_settings.lists_for(self.house)
-        self.summary.configure(text=f"{counted(len(devices), 'device')} · {counted(len(lists), 'list')}")
+        scenes, _ = show_settings.scenes_for(self.house, room, self.local.get())
+        counts = [counted(len(devices), "device"), counted(len(lists), "list")]
+        if scenes:
+            counts.insert(1, "1 scene or script" if len(scenes) == 1
+                          else f"{len(scenes)} scenes and scripts")
+        self.summary.configure(text=" · ".join(counts))
         self.names.configure(state="normal")
         self.names.delete("1.0", "end")
-        self.names.insert("end", ", ".join(devices) + "\n" + ", ".join(lists))
+        self.names.insert("end", "\n".join(
+            ", ".join(names) for names in (devices, scenes, lists) if names))
         self.names.configure(state="disabled")
 
     def back(self):
@@ -631,6 +683,8 @@ class Window:
 
 
 def main(options):
+    if sys.stderr:      # pythonw has none
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
         root = tk.Tk()
     except tk.TclError as error:

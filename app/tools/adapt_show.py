@@ -31,6 +31,9 @@ SETS = [("synth", 20000, 20261004, []),
         ("synth3", 13320, 20261006, ["--list-only"]),
         ("synth4", 4000, 20261007, ["--list-only", "--outside"])]
 
+# One more for a home with scenes or scripts to start by name.
+SCENE_SET = ("scenes", 3000, 20261231, ["--scenes-only"])
+
 APP_FILES = "/data/data/com.echoha.show/files"
 RECOGNISER = APP_FILES + "/recogniser"
 SETTINGS_KEYS = ("alone_devices", "alone_lists", "alone_media_player", "alone_weather")
@@ -313,7 +316,8 @@ def main() -> int:
             return 1
 
     # 3 and 4. The synthesised sets, and Whistle's rows for each
-    for name, count, seed, options in SETS:
+    sets = SETS + ([SCENE_SET] if names.get("scenes") else [])
+    for name, count, seed, options in sets:
         out = work / name
         if needed(out / "templates.jsonl"):
             run(f"synthesising {name}",
@@ -332,7 +336,7 @@ def main() -> int:
         command = [arguments.torch_python, "tools/template_select.py", "train",
                    "--names", names_file, "--item-vocabulary", "--seed", arguments.seed,
                    "--name", "selector", "--out", work / "choices"]
-        for name, *_ in [SETS[2], SETS[3], SETS[0], SETS[1]]:
+        for name, *_ in [SETS[2], SETS[3], SETS[0], SETS[1], *sets[len(SETS):]]:
             command += ["--train", f"{work / name}.npz:{work / name}/templates.jsonl"]
         for test in arguments.test:
             command += ["--test", test]

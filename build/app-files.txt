@@ -16,6 +16,7 @@ tools/trainer_link/discovery.py
 tools/trainer_link/identity.py
 tools/trainer_link/pairing.py
 tools/trainer_link/protocol.py
+tools/trainer_link/reports.py
 tools/trainer_link/shows.py
 tools/trainer_link/training.py
 tools/trainer_link/updates.py

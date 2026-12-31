@@ -32,6 +32,7 @@ cd kvit-voice-trainer-linux-x86_64
 
 - Sign the Echo Show in to Home Assistant using an administrator account. Home Assistant only shows the list of exposed devices to administrators.
 - Go to Home Assistant's voice assistant settings, and expose the devices you want to control to Assist. The Echo Show can switch lights, switches, fans and on/off helpers.
+- To start a scene or a script by name, as in "turn on movie night", expose it too. The trainer takes up to 30, starting with the ones in the Echo Show's room. It leaves out names that say they open, unlock or disarm something. This requires at least version 525554 of the Echo Show's software.
 - If you want to add items to your to-do lists by voice, expose them as well.
 - Put your devices in rooms (called areas in Home Assistant). At least one area is required.
 
@@ -44,13 +45,24 @@ As soon as you pair the Echo Show, it sends your Home Assistant rooms and device
 3. In the trainer, select the room the Echo Show is in (so it knows which light you are referring to by "turn on the light") and check the terms. To switch only devices in this room, tick **Only control devices in this room**.
 4. Click **Start training**. This can take over an hour. Your Echo Show then downloads the model and restarts its app. Keep the trainer open until you see **Your Echo Show is ready**.
 
-If you add or rename a device or a list later, open the trainer, tap **Train again** on the Echo Show, and repeat steps 3 and 4.
+If you add or rename a device, a list or a scene later, open the trainer, tap **Train again** on the Echo Show, and repeat steps 3 and 4.
 
 ## Connection problems
 
 - Make sure the computer and the Echo Show are on the same network and that the Echo Show is signed in to Home Assistant.
 - If you didn't click **Allow** on Windows, go to **Windows Security → Firewall & network protection → Allow an app through firewall** and click the **Change settings** button. Check both boxes for **python** and **pythonw.exe** and click **OK**. If you have other Python programs, **Details** will tell you which are in the trainer's folder. You need to be an administrator to do this.
+- Keep only one computer's trainer open while you pair. The Echo Show pairs with the first one it finds.
 - If you are using another firewall, allow the trainer to accept connections on TCP ports 10795 and 10796 and allow local network discovery.
+
+## Getting help with an Echo Show
+
+If your Echo Show doesn't work as it should, the trainer can write a problem report for the person helping you. The Echo Show has to be paired with the trainer, and needs at least version 525554 of its software to send its part.
+
+1. In the trainer, click **Save problem report…** and choose where to save the file.
+2. On the Echo Show, open **Settings → Trainer**. The report arrives within a minute. If you don't open that page, it can take five minutes.
+3. Read the file before you send it to anyone. It contains the names of your devices, lists and rooms, commands the Echo Show understood recently, and addresses on your home network. It has no recordings, and passwords and access tokens are left out.
+
+The trainer only saves the file on your computer. It doesn't send it anywhere. If the Echo Show doesn't answer, the file still contains what the trainer knows.
 
 ## Updating the Echo Show without internet
 
@@ -99,6 +111,12 @@ To provide an update file, run this command and then tap **Check for updates** o
 
 ```sh
 ./kvit-voice-trainer --pair --update-file FILE
+```
+
+To save a problem report, run this command and open **Settings → Trainer** on the Echo Show.
+
+```sh
+./kvit-voice-trainer --pair --problem-report FILE
 ```
 
 To try the training on an invented kitchen, run this command. This only generates 41 practice clips, so don't use this model on your Echo Show. On a Mac, supply the full path to `example.json`, in the app's `Contents/Resources/trainer` folder.

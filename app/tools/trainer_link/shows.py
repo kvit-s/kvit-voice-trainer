@@ -64,6 +64,15 @@ above. The Show checks them against the list and says it has them:
 (or `"fetching"`, or `"failed"` with a reason, in place of `"sending"`). A trainer
 from before 1.1 answers the first message with `names_refused`.
 
+While somebody at the trainer waits for a problem report (`reports.py`), the
+status above has `"report": true` as well, and the Show then sends one on another
+connection, gzip-compressed text in bulk frames as the names are:
+
+    {"type": "report", "bytes": 48211, "sha256": "<hex>", "encoding": "gzip"}
+    {"type": "report_received"}
+
+(or `"report_refused"` with a reason). A Show's app from before reports ignores it.
+
 What it keeps, in the folder given for Shows, one folder per Show by its device
 identifier: `names.json`, which `tools/show_settings.py --from-snapshot` and
 `tools/adapt_show.py --from-snapshot` read as they are, and `show.json`, with the
@@ -86,6 +95,7 @@ from pathlib import Path
 
 from . import identity as ident
 from . import protocol as p
+from . import reports as problem
 from . import training as trained
 from . import updates as new_versions
 
@@ -116,7 +126,8 @@ class Listener:
                  trainings: dict[str, trained.Training] | None = None,
                  on_asked: Callable[[str, str], None] | None = None,
                  accept_names: Callable[[str], bool] | None = None,
-                 updates: new_versions.Updates | None = None) -> None:
+                 updates: new_versions.Updates | None = None,
+                 reports: problem.Reports | None = None) -> None:
         self._me = me
         self._store = store
         self._folder = Path(folder)
@@ -129,6 +140,7 @@ class Listener:
         self._on_names = on_names
         self._accept_names = accept_names
         self._updates = updates
+        self._reports = reports
         self._server: asyncio.base_events.Server | None = None
 
     async def start(self) -> None:
@@ -208,6 +220,9 @@ class Listener:
         if request.get("type") == "update":
             await self._send_update(reader, writer, show, request.get("have"), where)
             return
+        if request.get("type") == "report":
+            await self._take_report(reader, writer, show, request, where)
+            return
         try:
             if request.get("type") != "names":
                 raise Refused(f"expected names or a result request, got {request.get('type')!r}")
@@ -230,6 +245,25 @@ class Listener:
         writer.write(p.encode_control({"type": "names_received", "exposed": exposed}))
         await writer.drain()
 
+    async def _take_report(self, reader, writer, show, request: dict, where: str) -> None:
+        """A problem report, taken only while somebody here waits for this Show's."""
+        try:
+            if self._reports is None or not self._reports.wanted(show.device_id):
+                raise Refused("nobody asked for a report")
+            packed = await read_packed(reader, request, "report", problem.MOST_PACKED)
+            text = inflate(packed, "report", problem.MOST_UNPACKED)
+            # The wait can have been given up while it arrived.
+            if not self._reports.wanted(show.device_id):
+                raise Refused("nobody waits for the report any more")
+        except Refused as refusal:
+            _LOGGER.warning("refused a report from %s (%s): %s", show.name, where, refusal)
+            answer = {"type": "report_refused", "reason": str(refusal)}
+        else:
+            self._reports.came(show.device_id, text)
+            answer = {"type": "report_received"}
+        writer.write(p.encode_control(answer))
+        await writer.drain()
+
     async def _send_result(self, writer, show, have: str, where: str) -> None:
         """What was trained for `show`, if it holds an older version; else how training stands."""
         training = self.trainings.get(show.device_id)
@@ -242,7 +276,10 @@ class Listener:
             self._on_asked(show.device_id, have)
         result = training.result
         if training.state != trained.READY or result is None or result["version"] == have:
-            writer.write(p.encode_control(training.status()))
+            status = training.status()
+            if self._reports is not None and self._reports.wanted(show.device_id):
+                status["report"] = True
+            writer.write(p.encode_control(status))
             await writer.drain()
             return
         _LOGGER.info("sending %s version %s (%d bytes) to %s (%s), which holds %r",
@@ -320,37 +357,50 @@ class Listener:
 
 async def read_names(reader, header: dict) -> tuple[str, dict]:
     """The room and the names a Show described in `header` and sent; raises Refused."""
-    size, digest = header.get("bytes"), header.get("sha256")
     room = header.get("room", "")
-    if not isinstance(size, int) or not 0 < size <= MOST_PACKED:
-        raise Refused(f"the names' size {size!r} is not between 1 and {MOST_PACKED} bytes")
-    if not isinstance(digest, str) or not isinstance(room, str):
-        raise Refused("the names' description has no SHA-256 or no room")
+    if not isinstance(room, str):
+        raise Refused("the names' description has no room")
+    return room, unpack(await read_packed(reader, header, "names", MOST_PACKED))
+
+
+async def read_packed(reader, header: dict, what: str, most: int) -> bytes:
+    """The gzip bytes a Show described in `header` and sent, checked; raises Refused."""
+    size, digest = header.get("bytes"), header.get("sha256")
+    if type(size) is not int or not 0 < size <= most:
+        raise Refused(f"the {what}: size {size!r} is not between 1 and {most} bytes")
+    if not isinstance(digest, str):
+        raise Refused(f"the {what}: the description has no SHA-256")
     if header.get("encoding") != "gzip":
-        raise Refused(f"the names are packed as {header.get('encoding')!r}, not gzip")
+        raise Refused(f"the {what}: packed as {header.get('encoding')!r}, not gzip")
     packed = bytearray()
     while len(packed) < size:
         frame_type, payload = await asyncio.wait_for(p.read_frame(reader), FRAME_TIMEOUT_S)
         if frame_type != p.BULK or len(payload) <= 8:
-            raise Refused("a frame of the names was not a bulk frame with bytes in it")
+            raise Refused(f"the {what}: a frame was not a bulk frame with bytes in it")
         offset = int.from_bytes(payload[:8], "big")
         if offset != len(packed) or len(packed) + len(payload) - 8 > size:
             raise Refused(f"bytes at offset {offset} after {len(packed)} of {size}")
         packed += payload[8:]
     if hashlib.sha256(packed).hexdigest() != digest.lower():
-        raise Refused("the names' SHA-256 does not match")
-    return room, unpack(bytes(packed))
+        raise Refused(f"the {what}: the SHA-256 does not match")
+    return bytes(packed)
+
+
+def inflate(packed: bytes, what: str, most: int) -> bytes:
+    """The bytes in a gzip, no more than `most` of them; raises Refused."""
+    unpacker = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    try:
+        text = unpacker.decompress(packed, most)
+    except zlib.error as error:
+        raise Refused(f"the {what}: not gzip: {error}") from error
+    if unpacker.unconsumed_tail:
+        raise Refused(f"the {what}: unpacks to more than {most} bytes")
+    return text
 
 
 def unpack(packed: bytes) -> dict:
     """The names from their gzip bytes, with the parts the settings rules read."""
-    unpacker = zlib.decompressobj(16 + zlib.MAX_WBITS)
-    try:
-        text = unpacker.decompress(packed, MOST_UNPACKED)
-    except zlib.error as error:
-        raise Refused(f"the names are not gzip: {error}") from error
-    if unpacker.unconsumed_tail:
-        raise Refused(f"the names unpack to more than {MOST_UNPACKED} bytes")
+    text = inflate(packed, "names", MOST_UNPACKED)
     try:
         snapshot = json.loads(text)
     except ValueError as error:

@@ -33,6 +33,12 @@ The rules, each of which `tools/test_show_settings.py` holds it to:
   called that already; "light" and "lights" are the Show's own room's lights,
   and "fan" and "fans" its fans.
 - With `--room-only` the Show switches its own room's devices and nothing else.
+- A scene or a script exposed to the voice assistant is started by name: "turn on
+  movie night". Its names follow the same rules, and a name ending in "scene" or
+  "script" is also said without it. One whose name says it opens, unlocks or
+  disarms something is left out like a garage door. A device keeps a name both
+  have. At most 30 are taken, the Show's own room's first, then those in no
+  room, because Philips Hue alone adds a dozen for every room.
 - A list is an exposed to-do entity, under its name and every alias.
 - The media player is the one exposed in the Show's room when there is exactly
   one; with several or none it is left empty and the candidates are listed.
@@ -61,6 +67,10 @@ from pathlib import Path
 
 SWITCHABLE = ("light", "switch", "fan", "input_boolean")
 
+# Started by name rather than switched: Planner.java's STARTED.
+STARTED = ("scene", "script")
+MOST_STARTED = 30
+
 # Words that, on their own or with a number, name nothing a person would say.
 SAYS_NOTHING = {"relay", "switch", "socket", "plug", "basic", "main", "channel",
                 "light", "lights", "led", "leds", "indicator", "status", "infrared",
@@ -68,6 +78,9 @@ SAYS_NOTHING = {"relay", "switch", "socket", "plug", "basic", "main", "channel",
 
 # Left out unless allowed, by words in any of the entity's names.
 DANGEROUS = ("garage door", "hot tub", "siren", "alarm")
+
+# The same for a scene or a script, by whole words: what a misheard name would do.
+DANGEROUS_ACTIONS = {"open", "opens", "unlock", "unlocks", "disarm", "disarms"}
 
 # Left out as a setting of a device rather than a device, by the same test.
 # Home Assistant exposes these to its voice assistant like any other switch.
@@ -123,7 +136,7 @@ def read_home_assistant(url: str, token: str) -> dict:
         snapshot["states"] = {state["entity_id"]: state
                               for state in ask({"type": "get_states"})
                               if state["entity_id"].split(".")[0]
-                              in SWITCHABLE + ("todo", "media_player", "weather")}
+                              in SWITCHABLE + STARTED + ("todo", "media_player", "weather")}
         snapshot["weather_platforms"] = {
             entry["entity_id"]: entry["platform"]
             for entry in ask({"type": "config/entity_registry/list"})
@@ -166,6 +179,7 @@ class House:
     items: dict[str, list[str]]
     left_out: dict[str, str] = field(default_factory=dict)   # entity -> why
     rooms_of: dict[str, str] = field(default_factory=dict)   # every exposed entity -> area
+    started: dict[str, Entity] = field(default_factory=dict)  # scenes and scripts
 
 
 def spoken(text: str | None) -> str:
@@ -244,7 +258,7 @@ def build(snapshot: dict, allow: set[str] = frozenset(),
         if domain == "media_player":
             house.media_players[entity] = area_of(entry)
             continue
-        if domain not in SWITCHABLE:
+        if domain not in SWITCHABLE + STARTED:
             continue
         if entry.get("entity_category") or entry.get("hidden_by") or entry.get("disabled_by"):
             continue
@@ -255,6 +269,17 @@ def build(snapshot: dict, allow: set[str] = frozenset(),
         if danger and entity not in allow:
             house.left_out[entity] = (f"dangerous to switch by mistake ({danger}); "
                                       f"allow it with --allow {entity}")
+            continue
+        if domain in STARTED:
+            action = next((word for word in everything.split() if word in DANGEROUS_ACTIONS), "")
+            if action and entity not in allow:
+                house.left_out[entity] = (f"dangerous to start by mistake ({action}); "
+                                          f"allow it with --allow {entity}")
+                continue
+            derived = [shorter for name in names for kind in STARTED
+                       if name.endswith(f" {kind}")
+                       and says_something(shorter := name[: -len(kind) - 1])]
+            house.started[entity] = Entity(entity, area_of(entry), names, derived, bool(names))
             continue
         setting = next((word for word in SETTINGS if word in everything), "")
         if setting and entity not in allow:
@@ -321,6 +346,41 @@ def devices_for(house: House, room: str, room_only: bool) -> tuple[dict[str, lis
     return devices, notes
 
 
+def scenes_for(house: House, room: str, room_only: bool) -> tuple[dict[str, list[str]], list[str]]:
+    """Scene and script name -> entities for a Show in *room*, and notes on what was left out."""
+    notes: list[str] = []
+    taken = set(devices_for(house, room, room_only)[0])
+    claimed: dict[str, set[str]] = {}
+    for which in ("names", "derived"):
+        for entity, one in house.started.items():
+            if room_only and one.area != room:
+                continue
+            for name in getattr(one, which):
+                if name in taken:
+                    notes.append(f"{entity} as {name!r}, which is a device's name")
+                elif which == "names" or name not in claimed or claimed[name] == {entity}:
+                    claimed.setdefault(name, set()).add(entity)
+
+    def nearness(entity: str) -> int:
+        area = house.started[entity].area
+        return 0 if area == room else 1 if not area else 2
+
+    chosen: dict[str, str] = {}
+    for name, entities in claimed.items():
+        nearest = min(nearness(entity) for entity in entities)
+        mine = [entity for entity in entities if nearness(entity) == nearest]
+        if len(mine) > 1:
+            notes.append(f"{name!r} is the name of several scenes or scripts "
+                         f"({', '.join(sorted(mine))}), so it is left out")
+            continue
+        chosen[name] = mine[0]
+    entities = sorted(set(chosen.values()), key=lambda entity: (nearness(entity), entity))
+    for entity in entities[MOST_STARTED:]:
+        notes.append(f"{entity}, past the {MOST_STARTED} scenes and scripts a Show takes")
+    kept = set(entities[:MOST_STARTED])
+    return {name: [chosen[name]] for name in sorted(chosen) if chosen[name] in kept}, notes
+
+
 def lists_for(house: House) -> dict[str, str]:
     names: dict[str, str] = {}
     for entity, spoken_names in sorted(house.lists.items()):
@@ -341,8 +401,12 @@ def weather_for(house: House) -> str:
     return (met or house.weather or [""])[0]
 
 
-def names_for_training(house: House) -> dict:
-    """What the recogniser's training reads: every name in the house."""
+def names_for_training(house: House, room: str = "", room_only: bool = False) -> dict:
+    """What the recogniser's training reads: every name in the house.
+
+    Scenes and scripts are the ones a Show in *room* takes. They are among the
+    devices too, since "turn on movie night" is recognised as "turn on the lamp" is.
+    """
     # Every name any Show in the house could be given: each room's, and the
     # words for the light and the fan of the room a Show is in.
     devices = {name for one in house.entities.values() for name in one.names + one.derived}
@@ -357,7 +421,9 @@ def names_for_training(house: House) -> dict:
             item = spoken(summary)
             if item and not summary.strip().startswith("---") and item not in items:
                 items.append(item)
-    return {"devices": sorted(devices),
+    scenes = [name for name in scenes_for(house, room, room_only)[0] if name not in devices]
+    return {"devices": sorted(devices | set(scenes)),
+            "scenes": scenes,
             "lists": sorted(lists_for(house)),
             "items": sorted(items),
             "rooms": sorted(name for name in house.areas.values() if name)}
@@ -385,6 +451,8 @@ def pairs(mapping: dict[str, object]) -> str:
 
 def settings_block(house: House, room: str, room_only: bool) -> str:
     devices, notes = devices_for(house, room, room_only)
+    scenes, more = scenes_for(house, room, room_only)
+    devices, notes = devices | scenes, notes + more
     player, players = media_player_for(house, room)
     out = [f"# Generated by tools/show_settings.py for a Show in {house.areas.get(room, room)!r}"
            + (", switching that room's devices only." if room_only else "."),
@@ -489,7 +557,8 @@ def main() -> int:
     block = settings_block(house, room, arguments.room_only)
     sys.stdout.write(block)
     if arguments.names:
-        arguments.names.write_text(json.dumps(names_for_training(house), indent=1) + "\n")
+        arguments.names.write_text(json.dumps(names_for_training(
+            house, room, arguments.room_only), indent=1) + "\n")
     if arguments.compare:
         differences = compare(block, arguments.compare.read_text())
         print(f"\n# against {arguments.compare}: "

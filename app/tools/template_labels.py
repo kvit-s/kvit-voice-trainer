@@ -35,9 +35,12 @@ TIMER_NAMES = ["", "tea", "egg", "pasta", "oven", "laundry", "nap"]
 # generic examples until it receives names from the Show or a saved snapshot.
 _HOUSEHOLD_FILE = Path(__file__).with_name("household.json")
 HOUSEHOLD = json.loads(_HOUSEHOLD_FILE.read_text()) if _HOUSEHOLD_FILE.exists() else {}
-DEVICES = HOUSEHOLD.get("devices", ["desk lamp", "reading lamp", "hall light", "light", "fan"])
+# The names among DEVICES that are scenes and scripts, which are started.
+SCENES: list[str] = []
+# Copies, since use_names replaces what they hold and HOUSEHOLD has to stay.
+DEVICES = list(HOUSEHOLD.get("devices", ["desk lamp", "reading lamp", "hall light", "light", "fan"]))
 STATES = ["on", "off", "up", "down"]
-LISTS = HOUSEHOLD.get("lists", ["shopping", "errands", "supplies"])
+LISTS = list(HOUSEHOLD.get("lists", ["shopping", "errands", "supplies"]))
 # A home with no to-do list still needs list names to train on: the network
 # can't have an output with nothing to choose from. With these, the Show takes
 # "add milk to the shopping list" for what it is, and since its settings name
@@ -142,6 +145,7 @@ def use_names(path: Path) -> dict[str, list[str]]:
     global _DEVICE
     names = json.loads(Path(path).read_text())
     DEVICES[:] = list(dict.fromkeys(names.get("devices") or []))
+    SCENES[:] = [name for name in names.get("scenes") or [] if name in DEVICES]
     LISTS[:] = list(dict.fromkeys(names.get("lists") or STAND_IN_LISTS))
     _DEVICE = "|".join(sorted((re.escape(d) for d in DEVICES), key=len, reverse=True))
     return names
