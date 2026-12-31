@@ -40,7 +40,9 @@ cd kvit-voice-trainer-linux-x86_64
 ## Training with the Show
 
 1. Connect your computer and Show to the same home network. Open the trainer.
-   Allow local network access if your computer asks.
+   The first time, Windows asks whether networks may access **Python** or
+   **pythonw.exe**, which runs the trainer. Click **Allow**, or the Show can't
+   reach the trainer. On a Mac, allow local network access.
 2. On the Show, open **Settings → Trainer**. If this is the first time,
    keep the page open, enter the ten characters in the trainer and click
    **Pair Show**. If the Show is already paired, tap **Train again** on it.
@@ -56,7 +58,11 @@ cd kvit-voice-trainer-linux-x86_64
 If the trainer can't find the Show, check that both are on the same network,
 that the Show is signed into Home Assistant and that the computer allows
 local discovery and incoming connections to the trainer on TCP ports 10795
-and 10796. If you change device or list names, tap **Train again**.
+and 10796. If you didn't click **Allow** on Windows, open **Windows Security →
+Firewall & network protection → Allow an app through firewall**, click
+**Change settings**, tick both boxes beside each **python** or **pythonw.exe**
+entry and click **OK**. This needs an administrator. If you change device or
+list names, tap **Train again**.
 
 Keep the `state` folder private and keep it when updating the trainer. It
 holds the computer's pairing identity and a folder for each Show with its

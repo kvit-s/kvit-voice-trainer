@@ -8,6 +8,7 @@ tools/template_keywords.json
 tools/template_labels.py
 tools/template_select.py
 tools/template_synth.py
+tools/trainer.ico
 tools/trainer_app.py
 tools/trainer_link/__init__.py
 tools/trainer_link/adoption.py
