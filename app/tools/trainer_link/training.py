@@ -40,9 +40,27 @@ _LOGGER = logging.getLogger(__name__)
 FILES = ("selector.onnx", "labels.tsv", "keywords.txt")
 # The steps adapt_show.py announces with "=== <step>" on a run without --test:
 # reading Home Assistant, four sets synthesised and four embedded, training,
-# exporting.
+# exporting. A home with scenes, or with blinds, thermostats or lights to dim, has
+# more sets, and the script says how many steps there are as "15 steps".
 STEPS = 11
+COUNTED = re.compile(r"^(\d+) steps$")
 STARTED = re.compile(r"^=== (?P<step>.+?)(?P<ended>: \d+ s)?$")
+
+
+def stage(done: int, steps: int) -> str:
+    """The step a training is on, in words for the person waiting."""
+    sets = (steps - 3) // 2
+    if not 1 <= done <= steps:
+        return "Starting…"
+    if done == 1:
+        return "Reading terms from Home Assistant…"
+    if done == steps - 1:
+        return "Training the voice model…"
+    if done == steps:
+        return "Saving and checking the voice model…"
+    what = "Creating practice speech" if done % 2 == 0 else "Processing speech"
+    return f"{what}, set {done // 2} of {sets}…"
+
 
 IDLE, TRAINING, READY, FAILED = "idle", "training", "ready", "failed"
 
@@ -56,7 +74,7 @@ class Training:
         self.options = list(options)
         self.state = IDLE
         self.step = ""
-        self.done = 0
+        self.done, self.steps = 0, STEPS
         self.reason = self.details = ""
         self.result: dict | None = None
         kept = self.folder / "result.json"
@@ -71,7 +89,7 @@ class Training:
         """What a Show asking for its result is told while there is none to send."""
         status = {"type": "status", "state": self.state}
         if self.state == TRAINING:
-            status.update(step=self.step, done=self.done, steps=STEPS)
+            status.update(step=self.step, done=self.done, steps=self.steps)
         elif self.state == FAILED:
             # The Show only logs it, so what the program said goes along.
             status["reason"] = self.reason + (f" ({self.details})" if self.details else "")
@@ -118,7 +136,7 @@ class Training:
 
     async def _run(self, room: str) -> bool:
         work = self.folder / "work"
-        self.state, self.step, self.done = TRAINING, "starting", 0
+        self.state, self.step, self.done, self.steps = TRAINING, "starting", 0, STEPS
         self.reason = self.details = ""
         if not room:
             return self._failed("Select a room for the Echo Show. Open Settings → Home "
@@ -149,6 +167,9 @@ class Training:
             line = raw.decode("utf-8", errors="replace").rstrip()
             echo(line)
             last = (last + [line])[-5:]
+            counted = COUNTED.match(line)
+            if counted:
+                self.steps = int(counted.group(1))
             moved = STARTED.match(line)
             if moved and not moved.group("ended"):
                 self.step = moved.group("step")

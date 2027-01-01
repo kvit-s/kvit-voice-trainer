@@ -23,7 +23,8 @@ WAKE_WORDS = ["jarvis", "echo", "alexa", "computer", "erko"]
 _UNITS = ["zero", "one", "two", "three", "four", "five", "six", "seven",
           "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen",
           "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
-_TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60}
+_TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60,
+         "seventy": 70, "eighty": 80, "ninety": 90}
 
 # Spoken timer values used for training.
 NUMBERS = [str(n) for n in range(1, 21)] + ["25", "30", "40", "45", "50", "60",
@@ -37,6 +38,11 @@ _HOUSEHOLD_FILE = Path(__file__).with_name("household.json")
 HOUSEHOLD = json.loads(_HOUSEHOLD_FILE.read_text()) if _HOUSEHOLD_FILE.exists() else {}
 # The names among DEVICES that are scenes and scripts, which are started.
 SCENES: list[str] = []
+# The names among DEVICES that are dimmed, opened or closed, and set to a temperature.
+# Empty in a home with none, whose network then has no outputs for them (HOUSE_ONLY).
+DIMMABLE: list[str] = []
+COVERS: list[str] = []
+THERMOSTATS: list[str] = []
 # Copies, since use_names replaces what they hold and HOUSEHOLD has to stay.
 DEVICES = list(HOUSEHOLD.get("devices", ["desk lamp", "reading lamp", "hall light", "light", "fan"]))
 STATES = ["on", "off", "up", "down"]
@@ -55,6 +61,14 @@ DESTINATIONS = ["home", "costco", "grocery", "lists", "music", "timers",
 PLAYBACK = ["play", "pause", "stop", "next", "previous", "louder", "quieter",
             "mute"]
 ANSWERS = ["yes", "no"]
+# How bright a light is or how far blinds are open, in percent. Any other number is
+# written out by the transcriber.
+PERCENT = [str(n) for n in range(5, 101, 5)]
+LEVELS = PERCENT + ["up", "down", "open", "close"]
+# What a thermostat is set to, in the unit of the home, which use_names chooses.
+FAHRENHEIT = [str(n) for n in range(60, 81)]
+CELSIUS = [f"{n / 2:g}" for n in range(30, 53)]
+DEGREES = FAHRENHEIT + ["up", "down"]
 
 # Slots the scores leave out: a household can have "on" and "off" both toggle.
 DERIVED = {"switch": {"state"}}
@@ -78,7 +92,18 @@ TEMPLATES: dict[str, dict[str, list[str] | None]] = {
     "never_mind": {},
     "bug": {"description": None},
     "answer": {"answer": ANSWERS},
+    "brightness": {"device": DIMMABLE, "level": LEVELS},
+    "cover": {"device": COVERS, "level": LEVELS},
+    "climate": {"device": THERMOSTATS, "degrees": DEGREES},
 }
+
+# Templates only a home with such devices is taught.
+HOUSE_ONLY = {"brightness": DIMMABLE, "cover": COVERS, "climate": THERMOSTATS}
+
+
+def templates() -> list[str]:
+    """The templates this home's network chooses among."""
+    return [name for name in TEMPLATES if HOUSE_ONLY.get(name, True)]
 
 
 def frequent(rows: list[dict], template: str, key, at_least: int = 2) -> list[str]:
@@ -146,6 +171,9 @@ def use_names(path: Path) -> dict[str, list[str]]:
     names = json.loads(Path(path).read_text())
     DEVICES[:] = list(dict.fromkeys(names.get("devices") or []))
     SCENES[:] = [name for name in names.get("scenes") or [] if name in DEVICES]
+    for kept, key in ((DIMMABLE, "dimmable"), (COVERS, "covers"), (THERMOSTATS, "thermostats")):
+        kept[:] = [name for name in names.get(key) or [] if name in DEVICES]
+    DEGREES[:] = (CELSIUS if names.get("degrees") == "C" else FAHRENHEIT) + ["up", "down"]
     LISTS[:] = list(dict.fromkeys(names.get("lists") or STAND_IN_LISTS))
     _DEVICE = "|".join(sorted((re.escape(d) for d in DEVICES), key=len, reverse=True))
     return names
@@ -182,7 +210,7 @@ def number_value(words: list[str]) -> str | None:
     return str(value).rstrip("0").rstrip(".") if half else str(int(value))
 
 
-_NUMBER = (r"(?P<number>\d+(?:\.\d+)?|(?:twenty|thirty|forty|fifty|sixty)"
+_NUMBER = (r"(?P<number>\d+(?:\.\d+)?|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)"
            r"(?: (?:one|two|three|four|five|six|seven|eight|nine))?|"
            + "|".join(_UNITS[1:]) + r"|an?)(?: and a half)?")
 _UNIT = r"(?P<unit>seconds?|minutes?|hours?|secs?|mins?)"
@@ -220,6 +248,38 @@ def list_pattern(*aliases: str) -> str:
     return rf"(?P<list>{choices})"
 
 
+def one_of(names: list[str]) -> str:
+    return "|".join(sorted(map(re.escape, names), key=len, reverse=True)) or r"(?!)"
+
+
+def adjustment(said: str) -> tuple[str, dict[str, str]] | None:
+    """A light dimmed, blinds opened or a thermostat set, in a home that has them."""
+    match = re.fullmatch(rf"(?:set|dim|brighten|turn|change) (?:the )?(?P<device>{one_of(DIMMABLE)})"
+                         rf"(?: brightness)?(?: up| down)? to {_NUMBER}(?: percent|%)?", said)
+    if match:
+        return "brightness", {"device": match.group("device"), "level": _number(match)}
+    match = re.fullmatch(rf"(?P<verb>dim|brighten) (?:the )?(?P<device>{one_of(DIMMABLE)})", said)
+    if match:
+        return "brightness", {"device": match.group("device"),
+                              "level": "down" if match.group("verb") == "dim" else "up"}
+    match = re.fullmatch(rf"(?:set|open) (?:the )?(?P<device>{one_of(COVERS)}) (?:to )?{_NUMBER}"
+                         r"(?: percent|%)", said)
+    if match:
+        return "cover", {"device": match.group("device"), "level": _number(match)}
+    match = re.fullmatch(rf"(?P<verb>open|raise|close|lower|shut) (?:the )?"
+                         rf"(?P<device>{one_of(COVERS)})", said)
+    if match:
+        return "cover", {"device": match.group("device"),
+                         "level": "open" if match.group("verb") in ("open", "raise") else "close"}
+    match = re.fullmatch(rf"(?:set|turn|change) (?:the )?(?P<device>{one_of(THERMOSTATS)}|temperature)"
+                         rf"(?: up| down)? to {_NUMBER}(?: degrees)?", said)
+    if match and THERMOSTATS:
+        device = match.group("device")
+        return "climate", {"device": "thermostat" if device == "temperature" else device,
+                           "degrees": _number(match)}
+    return None
+
+
 def label(text: str) -> tuple[str, dict[str, str]]:
     """The template and slot values a sentence names, or ('none', {})."""
     said = prepared(text)
@@ -245,6 +305,10 @@ def label(text: str) -> tuple[str, dict[str, str]]:
     if re.match(r"(report a bug|that's a bug|bug)\b", said):
         return "bug", {"description": re.sub(
             r"^(report a bug|that's a bug|bug)\b ?", "", said)}
+
+    adjusted = adjustment(said)
+    if adjusted:
+        return adjusted
 
     # Switching a device.
     match = re.fullmatch(
@@ -362,6 +426,9 @@ def canonical(template: str, slots: dict[str, str]) -> str:
         "never_mind": "never mind",
         "bug": "report a bug",
         "answer": s.get("answer", ""),
+        "brightness": f"set {s.get('device')} to {s.get('level')} percent",
+        "cover": f"{s.get('level')} {s.get('device')}",
+        "climate": f"set {s.get('device')} to {s.get('degrees')} degrees",
         "none": "",
     }[template]
 

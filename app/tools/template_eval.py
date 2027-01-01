@@ -84,7 +84,7 @@ def _sentences() -> list[tuple[str, str, dict[str, str]]]:
             out.append((spoken, "timer_length", {"number": number, "unit": unit}))
     for template, slots_list in TEMPLATES.items():
         if template in ("switch", "timer_set", "timer_length", "list_add",
-                        "play_music", "bug"):
+                        "play_music", "bug", "brightness", "cover", "climate"):
             continue
         names = list(slots_list)
         if not names:

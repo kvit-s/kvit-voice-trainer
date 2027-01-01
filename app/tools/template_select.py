@@ -40,9 +40,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from template_eval import read_transcript
 from template_labels import (
     DEFAULT_DURATIONS,
+    DEGREES,
     DERIVED,
     DESTINATIONS,
     DEVICES,
+    LEVELS,
     LISTS,
     OTHER,
     TEMPLATES,
@@ -54,20 +56,21 @@ from template_labels import (
     item_key,
     item_rows,
     item_vocabulary,
+    templates,
     use_names,
 )
 
 PLAYBACK = TEMPLATES["playback"]["action"]
 ANSWERS = TEMPLATES["answer"]["answer"]
-TEMPLATE_NAMES = list(TEMPLATES) + ["none"]
 # "Up" and "down" are left out: the practice speech never says them.
 SWITCH_STATES = ["on", "off"]
 
 
 def heads(common: dict[str, list[str]]) -> dict[str, list[str]]:
     """Every output the network has, and the values each chooses among."""
-    return {
-        "template": TEMPLATE_NAMES,
+    named = templates()
+    space = {
+        "template": named + ["none"],
         "device": DEVICES,
         "duration": [""] + common["duration"] + [OTHER],
         "name": TIMER_NAMES,
@@ -80,6 +83,11 @@ def heads(common: dict[str, list[str]]) -> dict[str, list[str]]:
         "answer": ANSWERS,
         "state": SWITCH_STATES,
     }
+    if "brightness" in named or "cover" in named:
+        space["level"] = LEVELS + [OTHER]
+    if "climate" in named:
+        space["degrees"] = DEGREES + [OTHER]
+    return space
 
 
 # Which outputs a template reads, and the label slot each one stands for.
@@ -88,6 +96,8 @@ READS = {
     "timer_length": ["duration"], "timer_ask": ["name"], "timer_cancel": ["name"],
     "list_add": ["list", "item"], "time_date": ["which"], "weather": ["when"],
     "show": ["destination"], "playback": ["action"], "answer": ["answer"],
+    "brightness": ["device", "level"], "cover": ["device", "level"],
+    "climate": ["device", "degrees"],
 }
 
 

@@ -1,12 +1,20 @@
 {
+  "controls": true,
   "areas": [{"area_id": "kitchen", "name": "Kitchen"}],
   "devices": [],
-  "exposed": ["light.pantry", "fan.ceiling", "todo.groceries"],
+  "exposed": ["climate.hall", "cover.sink", "fan.ceiling", "light.pantry", "scene.dinner", "todo.groceries"],
   "entries": {
+    "climate.hall": {"name": "Hall thermostat"},
+    "cover.sink": {"name": "Sink blinds", "area_id": "kitchen"},
     "light.pantry": {"name": "Pantry light", "area_id": "kitchen"},
     "fan.ceiling": {"name": "Ceiling fan", "area_id": "kitchen"},
+    "scene.dinner": {"name": "Dinner time"},
     "todo.groceries": {"name": "Groceries"}
   },
-  "states": {},
+  "states": {
+    "climate.hall": {"state": "heat", "attributes": {"min_temp": 45, "max_temp": 95}},
+    "cover.sink": {"state": "open", "attributes": {"device_class": "blind"}},
+    "light.pantry": {"state": "on", "attributes": {"supported_color_modes": ["brightness"]}}
+  },
   "items": {"todo.groceries": ["Oats", "Apples"]}
 }

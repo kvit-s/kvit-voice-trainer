@@ -37,13 +37,20 @@ from make_test_set import (
     resample,
 )
 from template_labels import (
+    _TENS,
+    _UNITS,
+    COVERS,
     DEFAULT_DURATIONS,
+    DEGREES,
     DESTINATIONS,
     DEVICES,
+    DIMMABLE,
     HOUSEHOLD,
     LISTS,
+    PERCENT,
     SCENES,
     TEMPLATES,
+    THERMOSTATS,
     TIMER_NAMES,
     WHEN,
     duration_of,
@@ -91,6 +98,41 @@ PHRASINGS = {
                       "stop {the}{scene}"],
               "start": ["activate {the}{scene}", "start {the}{scene}", "run {the}{scene}"],
               "name": ["{scene}"]},
+    # A light, blinds or a thermostat. {n} is "forty percent", {d} "seventy degrees".
+    "brightness": {"to": ["set {the}{device} to {n}", "dim {the}{device} to {n}",
+                          "turn {the}{device} to {n}", "set {the}{device} brightness to {n}",
+                          "change {the}{device} to {n}", "turn {the}{device} down to {n}",
+                          "turn {the}{device} up to {n}", "brighten {the}{device} to {n}",
+                          "{device} to {n}", "{device} {n}"],
+                   "up": ["brighten {the}{device}", "make {the}{device} brighter",
+                          "turn up {the}{device}", "turn {the}{device} up"],
+                   "down": ["dim {the}{device}", "make {the}{device} dimmer",
+                            "turn down {the}{device}", "turn {the}{device} down", "dim {the}{device}"],
+                   "50": ["set {the}{device} to half brightness", "dim {the}{device} to half"],
+                   "100": ["set {the}{device} to full brightness",
+                           "turn {the}{device} to full brightness"]},
+    "cover": {"to": ["set {the}{device} to {n}", "open {the}{device} to {n}",
+                     "open {the}{device} {n}", "{device} to {n}", "move {the}{device} to {n}"],
+              "open": ["open {the}{device}", "raise {the}{device}", "open up {the}{device}",
+                       "open {the}{device}", "{device} open", "pull up {the}{device}"],
+              "close": ["close {the}{device}", "lower {the}{device}", "shut {the}{device}",
+                        "close {the}{device}", "{device} closed", "pull down {the}{device}"],
+              "50": ["open {the}{device} halfway", "close {the}{device} halfway",
+                     "set {the}{device} to half", "half open {the}{device}"]},
+    "climate": {"to": ["set {the}{device} to {d}", "turn {the}{device} to {d}",
+                       "change {the}{device} to {d}", "set {the}{device} at {d}",
+                       "turn {the}{device} up to {d}", "turn {the}{device} down to {d}",
+                       "{device} to {d}"],
+                "make": ["make it {d} in here", "set the temperature to {d}",
+                         "change the temperature to {d}", "set temperature to {d}"],
+                "up": ["turn up {the}{device}", "turn {the}{device} up", "raise {the}{device}"],
+                "down": ["turn down {the}{device}", "turn {the}{device} down",
+                         "lower {the}{device}"],
+                "warmer": ["make it warmer", "make it warmer in here", "raise the temperature",
+                           "turn up the temperature", "turn up the heat", "turn the heat up"],
+                "cooler": ["make it cooler", "make it cooler in here", "lower the temperature",
+                           "turn down the temperature", "turn down the heat", "turn the heat down",
+                           "make it colder"]},
     "timer_set": ["set timer to {duration}", "set a timer for {duration}",
                   "set timer for {duration}", "set {name} timer to {duration}",
                   "set the {name} timer for {duration}", "set a {duration} timer",
@@ -173,6 +215,47 @@ NOT_COMMANDS = [
 ]
 
 
+# The same for a home whose lights are dimmed, blinds opened or thermostats set.
+NOT_ADJUSTING = [
+    "it's seventy degrees outside", "it was eighty yesterday", "it's too hot in here",
+    "I'm cold", "close the door please", "open the window", "can you open this jar",
+    "close your eyes", "open your book to page forty", "shut the fridge", "the blinds are dusty",
+    "did you close the curtains", "who opened the blinds", "I set it to seventy this morning",
+    "preheat the oven to three fifty", "the battery is at forty percent", "it's fifty percent off",
+    "I'm about ninety percent sure", "the lights are so bright", "who touched the thermostat",
+    "the heat is on already", "raise your hand", "turn the page", "set it down over there",
+    "make it quick", "the lamp looks nice", "lower your voice", "it's getting dark outside",
+    "the thermostat is broken again", "open the door for your sister", "close the garage",
+    "half of it is yours", "it got warmer today", "turn up at six",
+]
+# The same about the home's own things.
+ABOUT = {
+    "cover": ["who opened the {device}", "who closed the {device}", "did you close the {device}",
+              "the {device} look nice", "I already opened the {device}", "the {device} are stuck",
+              "we need to clean the {device}", "I like the {device}"],
+    "brightness": ["who left the {device} on", "the {device} is too bright", "I like the {device}",
+                   "did you dim the {device}", "the {device} was brighter yesterday",
+                   "we need a new bulb for the {device}", "is the {device} on"],
+    "climate": ["who touched the {device}", "the {device} is broken", "is the {device} on",
+                "did you turn up the {device}", "the {device} says {n}", "it's {n} degrees outside",
+                "the {device} was at {n} this morning", "it was {n} yesterday"],
+}
+# How much of the control practice is no command.
+NOT_ADJUSTING_SHARE = 0.16
+
+# "Turn up", "turn off" and the like differ in one short word, and the other practice has
+# "on" and "off" many times over. This much of the control practice is only these four,
+# "up" the most often, because it is the one taken for "off".
+TURNING_SHARE = 0.3
+TURNING = {"up": 45, "down": 20, "on": 17, "off": 18}
+
+# An air conditioner turned up is colder to one person and warmer to the next, so
+# neither is taught of one: the Show asks for the temperature.
+COOLS = {"ac", "conditioner", "conditioning", "cooler"}
+# What a thermostat is called that has no name of its own.
+THERMOSTAT_WORDS = ["thermostat", "thermostat", "temperature", "ac", "heat"]
+
+
 def items() -> list[str]:
     catalogue = tomllib.loads(DEPARTMENTS.read_text())["keywords"]
     words = sorted({word for words in catalogue.values() for word in words})
@@ -207,6 +290,114 @@ def scene_utterance(rng: random.Random) -> tuple[str, dict]:
             {"state": "off" if kind == "off" else "on", "device": scene})
 
 
+def spoken_number(rng: random.Random, number: str) -> str:
+    """'72' as 'seventy two', and '20.5' as 'twenty and a half' or 'twenty point five'."""
+    whole, _, half = number.partition(".")
+    value = int(whole)
+    if value == 100:
+        said = rng.choice(["a hundred", "one hundred"])
+    elif value < 20:
+        said = _UNITS[value]
+    else:
+        tens = next(word for word, worth in _TENS.items() if worth == value // 10 * 10)
+        said = tens if value % 10 == 0 else f"{tens} {_UNITS[value % 10]}"
+    return said + (rng.choice([" and a half", " point five"]) if half else "")
+
+
+def controls_there() -> int:
+    return sum(bool(names) for names in (DIMMABLE, COVERS, THERMOSTATS))
+
+
+def control_utterance(rng: random.Random) -> tuple[str, str, dict]:
+    """One sentence that dims a light, opens blinds or sets a thermostat, or that only
+    sounds like one: its template, its words and its labels."""
+    template = rng.choice([name for name, names in (
+        ("brightness", DIMMABLE), ("cover", COVERS), ("climate", THERMOSTATS)) if names])
+    if rng.random() < NOT_ADJUSTING_SHARE:
+        kind = rng.random()
+        if kind < 0.3:
+            return "none", rng.choice([said for said in NOT_COMMANDS if said not in SCENES]), {}
+        if kind < 0.6:
+            return "none", rng.choice(NOT_ADJUSTING), {}
+        device = rng.choice({"brightness": DIMMABLE, "cover": COVERS,
+                             "climate": THERMOSTATS}[template])
+        return "none", rng.choice(ABOUT[template]).format(
+            device=device, n=spoken_number(rng, str(rng.randint(40, 99)))), {}
+    if template != "cover" and rng.random() < TURNING_SHARE * controls_there() / len(
+            [names for names in (DIMMABLE, THERMOSTATS) if names]):
+        return turning_utterance(rng)
+    the = rng.choice(["the ", "the ", ""])
+    if template == "climate":
+        return climate_utterance(rng, the)
+    # The plain words are said most: "the light", "the blinds".
+    names = DIMMABLE if template == "brightness" else COVERS
+    plain = [name for name in names if len(name.split()) == 1]
+    device = rng.choice(plain if plain and rng.random() < 0.25 else names)
+    kind = (rng.choices(["to", "up", "down", "50", "100"], [46, 22, 25, 3, 4])
+            if template == "brightness"
+            else rng.choices(["to", "open", "close", "50"], [26, 32, 32, 10]))[0]
+    level = kind
+    number = ""
+    if kind == "to":
+        # Now and then a number that isn't among the values, for "<other>".
+        level = (rng.choice(PERCENT) if rng.random() < 0.9
+                 else str(rng.choice([n for n in range(1, 100) if n % 5])))
+        number = spoken_number(rng, level)
+        if template == "cover" or rng.random() < 0.8:
+            number += " percent"
+    text = rng.choice(PHRASINGS[template][kind]).format(the=the, device=device, n=number)
+    return template, text, {"device": device, "level": level}
+
+
+def turning_utterance(rng: random.Random) -> tuple[str, str, dict]:
+    """A light or a thermostat turned up, down, on or off."""
+    word = rng.choices(list(TURNING), list(TURNING.values()))[0]
+    # "Thermostat" is among them in every home that has one.
+    warm = [name for name in THERMOSTATS if not COOLS.intersection(name.split())]
+    lights = DIMMABLE and (not warm or rng.random() < 0.75)
+    plain = [name for name in DIMMABLE if len(name.split()) == 1]
+    device = (rng.choice(plain if plain and rng.random() < 0.25 else DIMMABLE) if lights
+              else rng.choice(warm or ["thermostat"]))
+    text = rng.choice(["turn {word} {the}{device}", "turn {the}{device} {word}"]).format(
+        word=word, the=rng.choice(["the ", "the ", ""]), device=device)
+    if word in ("on", "off"):
+        return "switch", text, {"state": word, "device": device}
+    return (("brightness", text, {"device": device, "level": word}) if lights
+            else ("climate", text, {"device": device, "degrees": word}))
+
+
+def climate_utterance(rng: random.Random, the: str) -> tuple[str, str, dict]:
+    device = "thermostat" if rng.random() < 0.35 else rng.choice(THERMOSTATS)
+    said = device
+    if device == "thermostat":
+        said = rng.choice([word for word in THERMOSTAT_WORDS
+                           if word == device or word not in THERMOSTATS])
+    cools = bool(COOLS.intersection(said.split()))
+    kind = rng.choices(["to", "up", "down", "on", "off"], [56, 13, 13, 7, 11])[0]
+    if kind in ("on", "off"):
+        if said == "temperature":
+            said = device
+        text = rng.choice(PHRASINGS["switch"][:4]).format(state=kind, the=the, device=said)
+        return "switch", text, {"state": kind, "device": device}
+    if kind in ("up", "down") and cools:
+        kind = "to"
+    if kind == "to":
+        values = [value for value in DEGREES if value not in ("up", "down")]
+        low, high = int(float(values[0])), int(float(values[-1]))
+        value = (rng.choice(values) if rng.random() < 0.93
+                 else str(rng.choice([low - 3, low - 2, low - 1, high + 1, high + 2, high + 5])))
+        degrees = spoken_number(rng, value) + rng.choice([" degrees", ""])
+        phrases = PHRASINGS["climate"]["make" if device == "thermostat" and rng.random() < 0.4
+                                       else "to"]
+        return ("climate", rng.choice(phrases).format(the=the, device=said, d=degrees),
+                {"device": device, "degrees": value})
+    if device == "thermostat" and rng.random() < 0.6:
+        text = rng.choice(PHRASINGS["climate"]["warmer" if kind == "up" else "cooler"])
+    else:
+        text = rng.choice(PHRASINGS["climate"][kind]).format(the=the, device=said)
+    return "climate", text, {"device": device, "degrees": kind}
+
+
 def utterance(rng: random.Random, template: str, pool: list[str]) -> tuple[str, dict]:
     """One sentence and its labels for a template."""
     the = rng.choice(["the ", ""])
@@ -215,7 +406,8 @@ def utterance(rng: random.Random, template: str, pool: list[str]) -> tuple[str, 
         if ROOM_WORD_SHARE and room and rng.random() < ROOM_WORD_SHARE:
             device = rng.choice(room)
         else:
-            device = rng.choice([name for name in DEVICES if name not in SCENES] or DEVICES)
+            apart = {*SCENES, *COVERS, *THERMOSTATS}
+            device = rng.choice([name for name in DEVICES if name not in apart] or DEVICES)
         state = rng.choice(["on", "off"])
         if device in ROOM_WORDS and rng.random() < 0.5:
             phrase = "{device} {state}"
@@ -473,6 +665,9 @@ def main() -> int:
     parser.add_argument("--scenes-only", action="store_true",
                         help="only commands that start the scenes and scripts in --names. A set "
                              "of its own, so that the other commands keep all their practice")
+    parser.add_argument("--controls-only", action="store_true",
+                        help="only commands that dim the lights, open the blinds and set the "
+                             "thermostats in --names, likewise a set of its own")
     arguments = parser.parse_args()
 
     rng = random.Random(arguments.seed)
@@ -494,6 +689,8 @@ def main() -> int:
                       else household_items or frequent(labelled, "list_add", "item"))
     if arguments.scenes_only and not SCENES:
         raise SystemExit("--names has no scenes or scripts")
+    if arguments.controls_only and not (DIMMABLE or COVERS or THERMOSTATS):
+        raise SystemExit("--names has no light to dim, no blinds and no thermostat")
     voices = []
     for path in sorted(arguments.voices.glob("*.onnx")):
         speakers = json.loads(path.with_suffix(".onnx.json").read_text()).get("num_speakers", 1)
@@ -533,6 +730,8 @@ def main() -> int:
         speaker = rng.randrange(speakers) if speakers > 1 else None
         if arguments.scenes_only:
             text, slots = scene_utterance(rng)
+        elif arguments.controls_only:
+            template, text, slots = control_utterance(rng)
         elif arguments.list_only:
             item = vocabulary[index % len(vocabulary)]
             if not arguments.outside and len(item.split()) <= 2 and rng.random() < 0.5:

@@ -34,6 +34,10 @@ SETS = [("synth", 20000, 20261004, []),
 # One more for a home with scenes or scripts to start by name.
 SCENE_SET = ("scenes", 3000, 20261231, ["--scenes-only"])
 
+# And one for a home whose lights can be dimmed, or that has blinds or thermostats:
+# this many sentences for each of the three it has.
+CONTROL_SET = ("controls", 2500, 20270101, ["--controls-only"])
+
 APP_FILES = "/data/data/com.echoha.show/files"
 RECOGNISER = APP_FILES + "/recogniser"
 SETTINGS_KEYS = ("alone_devices", "alone_lists", "alone_media_player", "alone_weather")
@@ -94,6 +98,11 @@ def available_memory() -> int:
     return 0
 
 
+def controls(names: dict) -> int:
+    """How many of the three a home has: lights to dim, blinds to open, thermostats to set."""
+    return sum(bool(names.get(kind)) for kind in ("dimmable", "covers", "thermostats"))
+
+
 def workers(value: str) -> int:
     """The synthesis worker count: a number, or "auto" for what this machine can hold.
 
@@ -127,6 +136,8 @@ def keywords(names: dict) -> list[str]:
     general = [phrase for phrase in phrases if phrase not in house
                and not any(re.search(rf"\b{re.escape(name)} list\b", phrase, re.IGNORECASE)
                            for name in LISTS)]
+    if controls(names):
+        general += ["percent", "brightness", "degrees", "temperature"]
     lists = [f"{name} list" for name in names.get("lists", [])]
     return list(dict.fromkeys(general + names.get("devices", []) + lists))
 
@@ -317,6 +328,11 @@ def main() -> int:
 
     # 3 and 4. The synthesised sets, and Whistle's rows for each
     sets = SETS + ([SCENE_SET] if names.get("scenes") else [])
+    if controls(names):
+        name, count, seed, options = CONTROL_SET
+        sets.append((name, count * controls(names), seed, options))
+    # The trainer's window counts them (tools/trainer_link/training.py).
+    print(f"\n{3 + 2 * len(sets)} steps", flush=True)
     for name, count, seed, options in sets:
         out = work / name
         if needed(out / "templates.jsonl"):

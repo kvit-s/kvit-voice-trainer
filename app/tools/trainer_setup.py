@@ -37,11 +37,6 @@ DARK = {"page": "#18242b", "ink": "#e6eef1", "muted": "#a9bcc4", "accent": "#74d
         "primary": "#00796b", "primary over": "#00685c", "primary text": "#ffffff",
         "off": "#2a3a42", "off text": "#93a7af"}
 STAGES = ("Connect", "Select room", "Train")
-STEPS = ["Reading terms from Home Assistant…"]
-for i in range(1, 5):
-    STEPS.extend([f"Creating practice speech, set {i} of 4…",
-                  f"Processing speech, set {i} of 4…"])
-STEPS.extend(["Training the voice model…", "Saving and checking the voice model…"])
 
 
 CANNOT_PAIR = "Can't start pairing. Close any other copy of the trainer and open it again."
@@ -667,11 +662,11 @@ class Window:
                     elif task.exception():
                         self.problem(str(task.exception()))
                 if self.page == "training":
-                    n = self.job.done
-                    self.stage.configure(text=STEPS[n - 1] if 1 <= n <= len(STEPS) else "Starting…")
-                    self.progress["value"] = max(0, n - 1)
+                    n, steps = self.job.done, self.job.steps
+                    self.stage.configure(text=training.stage(n, steps))
+                    self.progress.configure(maximum=steps, value=max(0, n - 1))
                     minutes, seconds = divmod(int(time.monotonic() - self.started), 60)
-                    step = f"Step {n} of {training.STEPS}" if n else "Starting"
+                    step = f"Step {n} of {steps}" if n else "Starting"
                     self.count.configure(text=f"{step}    ·    {minutes}:{seconds:02d} elapsed")
                 await asyncio.sleep(0.035)
         finally:

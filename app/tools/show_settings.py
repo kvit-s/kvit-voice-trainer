@@ -39,6 +39,13 @@ The rules, each of which `tools/test_show_settings.py` holds it to:
   disarms something is left out like a garage door. A device keeps a name both
   have. At most 30 are taken, the Show's own room's first, then those in no
   room, because Philips Hue alone adds a dozen for every room.
+- Blinds, curtains, shades, shutters and awnings are opened, closed and set, and
+  thermostats are set, by name. A garage door, gate, door or window is never among
+  them. A name that doesn't say what it is gets the word: "downstairs" is "downstairs
+  thermostat". "<room> blinds" and "<room> thermostat" are those of a room; "blinds"
+  and "thermostat" are the Show's own room's, or else the only room's that has any. A
+  lamp or a plug keeps a name both have. They are read only from a snapshot that says
+  `controls`, because a Show with older software can do nothing with them.
 - A list is an exposed to-do entity, under its name and every alias.
 - The media player is the one exposed in the Show's room when there is exactly
   one; with several or none it is left empty and the candidates are listed.
@@ -70,6 +77,23 @@ SWITCHABLE = ("light", "switch", "fan", "input_boolean")
 # Started by name rather than switched: Planner.java's STARTED.
 STARTED = ("scene", "script")
 MOST_STARTED = 30
+
+# Opened, closed or set by name rather than switched: Planner.java's brightness,
+# cover and climate commands.
+ADJUSTED = ("cover", "climate")
+# What a cover of each Home Assistant class is called. Any other class -- garage,
+# door, gate, window, damper -- is left out.
+COVER_WORDS = {"blind": "blinds", "shade": "shades", "curtain": "curtains",
+               "shutter": "shutters", "awning": "awning"}
+# Words that say what a cover or a thermostat is, and for a cover without a class
+# the class each stands for.
+COVER_NOUNS = {"blind": "blind", "blinds": "blind", "shade": "shade", "shades": "shade",
+               "curtain": "curtain", "curtains": "curtain", "drape": "curtain",
+               "drapes": "curtain", "shutter": "shutter", "shutters": "shutter",
+               "awning": "awning", "awnings": "awning"}
+COVER_DANGERS = {"garage", "door", "gate", "window"}
+CLIMATE_NOUNS = {"thermostat", "ac", "conditioner", "conditioning", "heater", "heating", "heat",
+                 "hvac", "climate", "radiator", "boiler", "furnace", "cooler"}
 
 # Words that, on their own or with a number, name nothing a person would say.
 SAYS_NOTHING = {"relay", "switch", "socket", "plug", "basic", "main", "channel",
@@ -133,10 +157,12 @@ def read_home_assistant(url: str, token: str) -> dict:
         snapshot["devices"] = ask({"type": "config/device_registry/list"})
         snapshot["entries"] = ask({"type": "config/entity_registry/get_entries",
                                    "entity_ids": snapshot["exposed"]})
+        snapshot["controls"] = True
         snapshot["states"] = {state["entity_id"]: state
                               for state in ask({"type": "get_states"})
                               if state["entity_id"].split(".")[0]
-                              in SWITCHABLE + STARTED + ("todo", "media_player", "weather")}
+                              in SWITCHABLE + STARTED + ADJUSTED
+                              + ("todo", "media_player", "weather")}
         snapshot["weather_platforms"] = {
             entry["entity_id"]: entry["platform"]
             for entry in ask({"type": "config/entity_registry/list"})
@@ -162,6 +188,8 @@ class Entity:
     names: list[str]          # spoken names of its own
     derived: list[str]        # names said without a trailing "switch"
     usable: bool              # has a name a person would say
+    word: str = ""            # what a cover or a thermostat is called: "blinds"
+    dimmable: bool = False
 
     @property
     def domain(self) -> str:
@@ -180,6 +208,7 @@ class House:
     left_out: dict[str, str] = field(default_factory=dict)   # entity -> why
     rooms_of: dict[str, str] = field(default_factory=dict)   # every exposed entity -> area
     started: dict[str, Entity] = field(default_factory=dict)  # scenes and scripts
+    degrees: str = "F"        # what the thermostats are set in
 
 
 def spoken(text: str | None) -> str:
@@ -204,6 +233,23 @@ def says_something(name: str) -> bool:
         return False
     words = [word for word in words if not word.isdigit()]
     return bool(words) and not all(word in SAYS_NOTHING for word in words)
+
+
+def cover_word(names: list[str], everything: str, device_class: str) -> str:
+    """"blinds" for a cover somebody may open by voice, or "" for a garage door and the like."""
+    words = everything.split()
+    if device_class:
+        return COVER_WORDS.get(device_class, "")
+    if COVER_DANGERS.intersection(words):
+        return ""
+    kind = next((COVER_NOUNS[word] for word in words if word in COVER_NOUNS), "")
+    return COVER_WORDS.get(kind, "")
+
+
+def said_as(name: str, domain: str, word: str) -> str:
+    """A cover's or a thermostat's name with what it is, where it doesn't say so."""
+    nouns = COVER_NOUNS if domain == "cover" else CLIMATE_NOUNS
+    return name if any(one in nouns for one in name.split()) else f"{name} {word}"
 
 
 def build(snapshot: dict, allow: set[str] = frozenset(),
@@ -258,11 +304,12 @@ def build(snapshot: dict, allow: set[str] = frozenset(),
         if domain == "media_player":
             house.media_players[entity] = area_of(entry)
             continue
-        if domain not in SWITCHABLE + STARTED:
+        if domain not in SWITCHABLE + STARTED + (ADJUSTED if snapshot.get("controls") else ()):
             continue
         if entry.get("entity_category") or entry.get("hidden_by") or entry.get("disabled_by"):
             continue
         names = own_names(entity, entry)
+        about = (states.get(entity) or {}).get("attributes") or {}
         everything = " ".join(names + [spoken((states.get(entity) or {})
                                               .get("attributes", {}).get("friendly_name"))])
         danger = next((word for word in DANGEROUS if word in everything), "")
@@ -285,10 +332,27 @@ def build(snapshot: dict, allow: set[str] = frozenset(),
         if setting and entity not in allow:
             house.left_out[entity] = f"a device's setting ({setting}), not a device"
             continue
+        if domain in ADJUSTED:
+            word = "thermostat"
+            if domain == "cover":
+                word = cover_word(names, everything, about.get("device_class")
+                                  or entry.get("device_class")
+                                  or entry.get("original_device_class") or "")
+                if not word:
+                    house.left_out[entity] = "not known to be blinds, a curtain, a shade, shutters or an awning"
+                    continue
+            elif (about.get("max_temp") or 100) <= 50:
+                house.degrees = "C"
+            names = list(dict.fromkeys(said_as(name, domain, word) for name in names))
+            house.entities[entity] = Entity(entity, area_of(entry), names, [], bool(names), word)
+            continue
         derived = [shorter for shorter in (name[: -len(" switch")] for name in names
                                            if name.endswith(" switch"))
                    if shorter.split() and shorter.split()[-1] in DEVICE_NOUNS]
-        house.entities[entity] = Entity(entity, area_of(entry), names, derived, bool(names))
+        house.entities[entity] = Entity(
+            entity, area_of(entry), names, derived, bool(names),
+            dimmable=bool(snapshot.get("controls") and domain == "light" and set(
+                about.get("supported_color_modes") or []) - {"onoff", "unknown"}))
     house.weather = sorted(entity for entity in states if entity.startswith("weather."))
     return house
 
@@ -301,9 +365,11 @@ def devices_for(house: House, room: str, room_only: bool) -> tuple[dict[str, lis
     candidates = {entity: one for entity, one in house.entities.items()
                   if one.usable and (not room_only or one.area == room)}
     claimed: dict[str, set[str]] = {}
+    adjusted = {entity: one for entity, one in candidates.items() if one.domain in ADJUSTED}
     for entity, one in candidates.items():
-        for name in one.names:
-            claimed.setdefault(name, set()).add(entity)
+        if entity not in adjusted:
+            for name in one.names:
+                claimed.setdefault(name, set()).add(entity)
     for entity, one in candidates.items():
         for name in one.derived:
             if name not in claimed:
@@ -331,6 +397,9 @@ def devices_for(house: House, room: str, room_only: bool) -> tuple[dict[str, lis
             for name in words:
                 claimed[name] = here
 
+    for name, entities in adjusted_names(house, adjusted, room).items():
+        claimed.setdefault(name, entities)
+
     devices: dict[str, list[str]] = {}
     for name in sorted(claimed):
         entities = claimed[name]
@@ -344,6 +413,26 @@ def devices_for(house: House, room: str, room_only: bool) -> tuple[dict[str, lis
             entities = mine
         devices[name] = sorted(entities)
     return devices, notes
+
+
+def adjusted_names(house: House, adjusted: dict[str, Entity], room: str) -> dict[str, set[str]]:
+    """Every name the covers and thermostats go by for a Show in *room*."""
+    claimed: dict[str, set[str]] = {}
+    for entity, one in adjusted.items():
+        for name in one.names:
+            claimed.setdefault(name, set()).add(entity)
+    by_word: dict[str, dict[str, set[str]]] = {}
+    for entity, one in adjusted.items():
+        by_word.setdefault(one.word, {}).setdefault(one.area, set()).add(entity)
+    for word, by_area in by_word.items():
+        for area, entities in by_area.items():
+            if house.areas.get(area):
+                claimed.setdefault(f"{house.areas[area]} {word}", entities)
+        if room and room in by_area:
+            claimed[word] = by_area[room]
+        elif len(by_area) == 1:
+            claimed.setdefault(word, next(iter(by_area.values())))
+    return claimed
 
 
 def scenes_for(house: House, room: str, room_only: bool) -> tuple[dict[str, list[str]], list[str]]:
@@ -413,6 +502,19 @@ def names_for_training(house: House, room: str = "", room_only: bool = False) ->
     for area in house.areas:
         devices |= set(devices_for(house, area, False)[0])
     devices |= {word for words in ROOM_WORDS.values() for word in words}
+    # What each name could stand for, in any of the rooms.
+    meant: dict[str, set[str]] = {}
+    for area in [*house.areas, room]:
+        for name, entities in devices_for(house, area, False)[0].items():
+            meant.setdefault(name, set()).update(entities)
+    words = {one.word for one in house.entities.values() if one.usable and one.word}
+    devices |= words | set(meant)
+
+    def of_domain(domain: str) -> list[str]:
+        named = {name for name, entities in meant.items()
+                 if any(entity.startswith(domain + ".") for entity in entities)}
+        return sorted(named | {one.word for one in house.entities.values()
+                               if one.usable and one.domain == domain and one.word not in meant})
     items: list[str] = []
     for entity in sorted(house.items):
         if entity not in house.lists:
@@ -424,6 +526,11 @@ def names_for_training(house: House, room: str = "", room_only: bool = False) ->
     scenes = [name for name in scenes_for(house, room, room_only)[0] if name not in devices]
     return {"devices": sorted(devices | set(scenes)),
             "scenes": scenes,
+            "dimmable": sorted(name for name, entities in meant.items()
+                               if any(house.entities[entity].dimmable for entity in entities)),
+            "covers": of_domain("cover"),
+            "thermostats": of_domain("climate"),
+            "degrees": house.degrees,
             "lists": sorted(lists_for(house)),
             "items": sorted(items),
             "rooms": sorted(name for name in house.areas.values() if name)}

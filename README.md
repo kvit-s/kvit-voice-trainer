@@ -33,6 +33,7 @@ cd kvit-voice-trainer-linux-x86_64
 - Sign the Echo Show in to Home Assistant using an administrator account. Home Assistant only shows the list of exposed devices to administrators.
 - Go to Home Assistant's voice assistant settings, and expose the devices you want to control to Assist. The Echo Show can switch lights, switches, fans and on/off helpers.
 - To start a scene or a script by name, as in "turn on movie night", expose it too. The trainer takes up to 30, starting with the ones in the Echo Show's room. It leaves out names that say they open, unlock or disarm something. This requires at least version 525554 of the Echo Show's software.
+- To open blinds, set a thermostat or dim a light by voice, expose those too. The trainer takes blinds, curtains, shades, shutters and awnings, but not garage doors, gates, doors or windows. This requires at least version 526170 of the Echo Show's software.
 - If you want to add items to your to-do lists by voice, expose them as well.
 - Put your devices in rooms (called areas in Home Assistant). At least one area is required.
 
@@ -45,7 +46,7 @@ As soon as you pair the Echo Show, it sends your Home Assistant rooms and device
 3. In the trainer, select the room the Echo Show is in (so it knows which light you are referring to by "turn on the light") and check the terms. To switch only devices in this room, tick **Only control devices in this room**.
 4. Click **Start training**. This can take over an hour. Your Echo Show then downloads the model and restarts its app. Keep the trainer open until you see **Your Echo Show is ready**.
 
-If you add or rename a device, a list or a scene later, open the trainer, tap **Train again** on the Echo Show, and repeat steps 3 and 4.
+If you add or rename a device, a list or a scene later, or to use the new commands after an update, open the trainer, tap **Train again** on the Echo Show, and repeat steps 3 and 4.
 
 ## Connection problems
 
@@ -118,7 +119,7 @@ To save a problem report, run this command and open **Settings → Trainer** on 
 ./kvit-voice-trainer --pair --problem-report FILE
 ```
 
-To try the training on an invented kitchen, run this command. This only generates 41 practice clips, so don't use this model on your Echo Show. On a Mac, supply the full path to `example.json`, in the app's `Contents/Resources/trainer` folder.
+To try the training on an invented kitchen, run this command. This only generates 52 practice clips, so don't use this model on your Echo Show. On a Mac, supply the full path to `example.json`, in the app's `Contents/Resources/trainer` folder.
 
 ```sh
 ./kvit-voice-trainer --from-snapshot example.json --room kitchen --work trial --scale 0.001 --workers 2 --yes
