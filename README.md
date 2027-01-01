@@ -51,7 +51,6 @@ If you add or rename a device, a list or a scene later, open the trainer, tap **
 
 - Make sure the computer and the Echo Show are on the same network and that the Echo Show is signed in to Home Assistant.
 - If you didn't click **Allow** on Windows, go to **Windows Security → Firewall & network protection → Allow an app through firewall** and click the **Change settings** button. Check both boxes for **python** and **pythonw.exe** and click **OK**. If you have other Python programs, **Details** will tell you which are in the trainer's folder. You need to be an administrator to do this.
-- Keep only one computer's trainer open while you pair. The Echo Show pairs with the first one it finds.
 - If you are using another firewall, allow the trainer to accept connections on TCP ports 10795 and 10796 and allow local network discovery.
 
 ## Getting help with an Echo Show

@@ -72,7 +72,8 @@ class Advertisement:
         self._info = None
 
     def describe(self) -> str:
-        return (f"{instance_name(self._config.pairing.bridge_name)} on port "
+        name = self._info.name if self._info else instance_name(self._config.pairing.bridge_name)
+        return (f"{name} on port "
                 f"{self._config.listen_port}, fp={self._fingerprint.split(':')[-1][:16]}...")
 
     def service_info(self):
@@ -102,7 +103,10 @@ class Advertisement:
         try:
             self._zeroconf = AsyncZeroconf()
             self._info = self.service_info()
-            await self._zeroconf.async_register_service(self._info)
+            # Without the change of name, a second one with the same name on the
+            # network, such as the trainer on another computer, isn't announced.
+            # Nothing finds it by that name: units go by the fingerprint.
+            await self._zeroconf.async_register_service(self._info, allow_name_change=True)
         except Exception as error:                 # noqa: BLE001
             _LOGGER.error("this bridge could not advertise itself (%s); the rooms "
                           "are unaffected and an adopted unit still reconnects to "
